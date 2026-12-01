@@ -1,0 +1,41 @@
+{
+  "name": "medical-contract-manager",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio",
+    "db:seed": "ts-node --compiler-options '{\"module\":\"CommonJS\"}' prisma/seed.ts",
+    "db:migrate": "prisma migrate dev"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.10.0",
+    "next": "14.1.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "docx": "^8.5.0",
+    "date-fns": "^3.3.1",
+    "lucide-react": "^0.330.0",
+    "clsx": "^2.1.0",
+    "xlsx": "^0.18.5",
+    "file-saver": "^2.0.5",
+    "react-dropzone": "^14.2.3",
+    "zustand": "^4.5.0",
+    "immer": "^10.0.4"
+  },
+  "devDependencies": {
+    "@types/file-saver": "^2.0.7",
+    "@types/node": "^20.0.0",
+    "@types/react": "^18.0.0",
+    "@types/react-dom": "^18.0.0",
+    "autoprefixer": "^10.0.1",
+    "postcss": "^8.0.0",
+    "prisma": "^5.10.0",
+    "tailwindcss": "^3.4.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.0.0"
+  }
+}
