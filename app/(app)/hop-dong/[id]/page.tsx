@@ -1,112 +1,140 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
-import { FilePlus2, Download, Trash2, Save, Plus } from 'lucide-react'
-import { api, useApi, Alert, Empty, Field, Modal, PageHeader, dmy, money, ymd } from '@/components/ui'
-import { DocUpload, ItemsEditor, ParsedWarnings, SourceText, partyFields } from '@/components/DocUpload'
+import { Download, Trash2, Save, Plus, Pencil } from 'lucide-react'
+import { api, useApi, Alert, CardHead, Empty, Field, Modal, PageHeader, dmy, money, ymd } from '@/components/ui'
+import { ImportDocs } from '@/components/ImportDocs'
+
+const PARTY: [string, string][] = [
+  ['buyerAddress', 'Địa chỉ bên mua'],
+  ['buyerBank', 'Tài khoản bên mua'],
+  ['buyerRepTitle', 'Ông/Bà'],
+  ['buyerRep', 'Người đại diện'],
+  ['buyerPosition', 'Chức vụ'],
+]
 
 export default function ContractDetail({ params }: { params: { id: string } }) {
-  const { data: c, reload, error: loadErr } = useApi<any>(`/api/contracts/${params.id}`, null)
+  const id = params.id
+  // Mỗi mục tải riêng → bấm làm mới mục nào chỉ tải lại mục đó
+  const info = useApi<any>(`/api/contracts/${id}`, null)
+  const items = useApi<any[]>(`/api/contracts/${id}/items`, [])
   const [edit, setEdit] = useState<any>(null)
-  const [ap, setAp] = useState<any>(null) // form phụ lục mới
-  const [apOpen, setApOpen] = useState(false)
+  const [apEdit, setApEdit] = useState<any>(null)
   const [newItem, setNewItem] = useState<any>(null)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
 
-  if (loadErr) return <div className="p-6"><Alert>{loadErr}</Alert></div>
+  const c = info.data
+  if (info.error && !c) return <div className="p-6"><Alert>{info.error}</Alert></div>
   if (!c) return <div className="p-6 text-slate-400">Đang tải…</div>
 
-  const form = edit ?? {
-    contractNumber: c.contractNumber, contractKind: c.contractKind, category: c.category ?? '', signingDate: ymd(c.signingDate), totalValue: c.totalValue,
-    buyerName: c.buyerName ?? '', buyerTaxCode: c.buyerTaxCode ?? '', buyerAddress: c.buyerAddress ?? '', buyerBank: c.buyerBank ?? '',
-    buyerRepTitle: c.buyerRepTitle ?? '', buyerRep: c.buyerRep ?? '', buyerPosition: c.buyerPosition ?? '', isActive: c.isActive,
-  }
-  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setEdit({ ...form, [k]: e.target.value })
-
-  async function run(fn: () => Promise<any>, ok?: string) {
+  async function run(fn: () => Promise<any>, ok: string | undefined, after: (() => void)[]) {
     setError('')
     setMsg('')
     try {
       await fn()
       if (ok) setMsg(ok)
-      reload()
+      after.forEach(f => f())
       return true
     } catch (e: any) {
       setError(e.message)
       return false
     }
   }
-
-  function onApParsed(r: any) {
-    const b = r.buyer ?? {}
-    setAp({
-      parsed: r, kind: r.items?.length ? 'CATALOG' : 'AMENDMENT', appendixNumber: r.number ?? '', signingDate: r.date ?? '', newValue: r.value ?? '',
-      buyerAddress: '', buyerBank: '', buyerRepTitle: '', buyerRep: '', buyerPosition: '', summary: '', items: r.items ?? [], tempKey: r.tempKey,
-      detectedBuyer: b,
+  const startEdit = () =>
+    setEdit({
+      contractNumber: c.contractNumber, contractKind: c.contractKind, category: c.category ?? '', packageName: c.packageName ?? '', signingDate: ymd(c.signingDate), totalValue: c.totalValue,
+      buyerName: c.buyerName ?? '', buyerTaxCode: c.buyerTaxCode ?? '', buyerAddress: c.buyerAddress ?? '', buyerBank: c.buyerBank ?? '',
+      buyerRepTitle: c.buyerRepTitle ?? '', buyerRep: c.buyerRep ?? '', buyerPosition: c.buyerPosition ?? '', isActive: c.isActive,
     })
-  }
-  const apSet = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setAp({ ...ap, [k]: e.target.value })
+  const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setEdit({ ...edit, [k]: e.target.value })
+  const catalogTotal = items.data.reduce((s, i) => s + (i.quantity ?? 0) * i.unitPrice, 0)
+  const effValue = [...c.appendices].reverse().find((a: any) => a.newValue != null)?.newValue ?? c.totalValue
 
-  const catalogTotal = c.items.reduce((s: number, i: any) => s + (i.quantity ?? 0) * i.unitPrice, 0)
+  const view: [string, React.ReactNode][] = [
+    ['Số hợp đồng', c.contractNumber],
+    ['Ngày ký', c.signingDate ? dmy(c.signingDate) : <span className="badge-amber">Chưa có — bấm Sửa để nhập</span>],
+    ['Giá trị HĐ đã ký', `${money(c.totalValue)} đ`],
+    ['Gói thầu', c.packageName],
+    ['Loại (in ở câu Căn cứ)', c.contractKind],
+    ['Danh mục (áp quy tắc lũy kế)', c.category],
+    ['Bên mua', `${c.buyerName ?? c.hospital.name}${c.buyerTaxCode ? ` · MST ${c.buyerTaxCode}` : ''}`],
+    ['Địa chỉ', c.buyerAddress],
+    ['Tài khoản', c.buyerBank],
+    ['Đại diện', [c.buyerRepTitle, c.buyerRep].filter(Boolean).join(' ') + (c.buyerPosition ? ` — ${c.buyerPosition}` : '')],
+    ['Trạng thái', c.isActive ? <span className="badge-green">Đang dùng</span> : <span className="badge-slate">Ngừng</span>],
+  ]
 
   return (
     <div className="p-6 space-y-6">
-      <PageHeader title={`Hợp đồng ${c.contractNumber}`} desc={`${c.hospital.name} · ký ${dmy(c.signingDate)}`}>
+      <PageHeader title={`Hợp đồng ${c.contractNumber}`} desc={`${c.hospital.name}${c.signingDate ? ` · ký ${dmy(c.signingDate)}` : ''}`}>
         <Link href="/hop-dong" className="btn-secondary">← Danh sách</Link>
         {c.fileName && <a className="btn-secondary" href={`/api/contracts/${c.id}/file`} target="_blank"><Download size={16} /> File gốc</a>}
-        <button className="btn-danger" onClick={() => confirm('Xóa hợp đồng này?') && run(() => api(`/api/contracts/${c.id}`, { method: 'DELETE' })).then(ok => ok && (window.location.href = '/hop-dong'))}><Trash2 size={14} /> Xóa</button>
+        <button className="btn-danger" onClick={() => confirm('Xóa hợp đồng này?') && run(() => api(`/api/contracts/${c.id}`, { method: 'DELETE' }), undefined, []).then(ok => ok && (window.location.href = '/hop-dong'))}><Trash2 size={14} /> Xóa</button>
       </PageHeader>
       <Alert>{error}</Alert>
       {msg && <Alert kind="ok">{msg}</Alert>}
 
+      {/* ── Thông tin HĐ ── */}
       <div className="card">
-        <h2 className="font-semibold mb-3">Thông tin hợp đồng</h2>
-        <div className="grid grid-cols-4 gap-3">
-          <Field label="Số hợp đồng" className="col-span-2"><input className="input" value={form.contractNumber} onChange={set('contractNumber')} /></Field>
-          <Field label="Ngày ký"><input type="date" className="input" value={form.signingDate} onChange={set('signingDate')} /></Field>
-          <Field label="Giá trị HĐ đã ký (đồng)"><input className="input" value={form.totalValue} onChange={set('totalValue')} /></Field>
-          <Field label="Loại (in ở câu Căn cứ)"><input className="input" value={form.contractKind} onChange={set('contractKind')} /></Field>
-          <Field label="Danh mục"><input className="input" value={form.category} onChange={set('category')} /></Field>
-          <Field label="Tên bên mua (theo HĐ)" className="col-span-2" hint="Để trống = tên khách hàng"><input className="input" value={form.buyerName} onChange={set('buyerName')} /></Field>
-          <Field label="MST bên mua"><input className="input" value={form.buyerTaxCode} onChange={set('buyerTaxCode')} /></Field>
-          <Field label="Trạng thái">
-            <select className="input" value={String(form.isActive)} onChange={e => setEdit({ ...form, isActive: e.target.value === 'true' })}>
-              <option value="true">Đang dùng</option>
-              <option value="false">Ngừng sử dụng</option>
-            </select>
-          </Field>
-          {partyFields.map(([k, l]) => (
-            <Field key={k} label={l} className={k === 'buyerAddress' || k === 'buyerBank' ? 'col-span-2' : ''}><input className="input" value={form[k]} onChange={set(k)} /></Field>
-          ))}
-        </div>
-        {edit && (
-          <button className="btn-primary mt-3" onClick={() => run(() => api(`/api/contracts/${c.id}`, { method: 'PATCH', body: edit }), 'Đã lưu hợp đồng.').then(ok => ok && setEdit(null))}>
-            <Save size={16} /> Lưu thay đổi
-          </button>
+        <CardHead title="Thông tin hợp đồng" onReload={info.reload} loading={info.loading}>
+          {!edit && <button className="btn-secondary !py-1" onClick={startEdit}><Pencil size={14} /> Sửa</button>}
+        </CardHead>
+        {!edit ? (
+          <dl className="grid grid-cols-[200px_1fr] gap-x-4 gap-y-1.5 text-sm">
+            {view.map(([k, v]) => (
+              <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd>{v || <span className="text-slate-300">—</span>}</dd></div>
+            ))}
+          </dl>
+        ) : (
+          <>
+            <div className="grid grid-cols-4 gap-3">
+              <Field label="Số hợp đồng" className="col-span-2"><input className="input" value={edit.contractNumber} onChange={set('contractNumber')} /></Field>
+              <Field label="Ngày ký"><input type="date" className="input" value={edit.signingDate} onChange={set('signingDate')} /></Field>
+              <Field label="Giá trị HĐ đã ký (đồng)"><input className="input" value={edit.totalValue} onChange={set('totalValue')} /></Field>
+              <Field label="Gói thầu" className="col-span-2"><input className="input" value={edit.packageName} onChange={set('packageName')} /></Field>
+              <Field label="Loại (in ở câu Căn cứ)"><input className="input" value={edit.contractKind} onChange={set('contractKind')} /></Field>
+              <Field label="Danh mục"><input className="input" value={edit.category} onChange={set('category')} /></Field>
+              <Field label="Tên bên mua (theo HĐ)" className="col-span-2"><input className="input" value={edit.buyerName} onChange={set('buyerName')} /></Field>
+              <Field label="MST bên mua"><input className="input" value={edit.buyerTaxCode} onChange={set('buyerTaxCode')} /></Field>
+              <Field label="Trạng thái">
+                <select className="input" value={String(edit.isActive)} onChange={e => setEdit({ ...edit, isActive: e.target.value === 'true' })}>
+                  <option value="true">Đang dùng</option>
+                  <option value="false">Ngừng sử dụng</option>
+                </select>
+              </Field>
+              {PARTY.map(([k, l]) => (
+                <Field key={k} label={l} className={k === 'buyerAddress' || k === 'buyerBank' ? 'col-span-2' : ''}><input className="input" value={edit[k]} onChange={set(k)} /></Field>
+              ))}
+            </div>
+            <div className="flex gap-2 mt-3">
+              <button className="btn-primary" onClick={() => run(() => api(`/api/contracts/${c.id}`, { method: 'PATCH', body: edit }), 'Đã lưu hợp đồng.', [info.reload]).then(ok => ok && setEdit(null))}><Save size={16} /> Lưu</button>
+              <button className="btn-secondary" onClick={() => setEdit(null)}>Hủy</button>
+            </div>
+          </>
         )}
       </div>
 
+      {/* ── Phụ lục ── */}
       <div className="card">
-        <div className="flex justify-between items-center mb-3">
-          <h2 className="font-semibold">Phụ lục ({c.appendices.length})</h2>
-          <button className="btn-primary" onClick={() => { setAp(null); setApOpen(true) }}><FilePlus2 size={16} /> Tải phụ lục</button>
-        </div>
+        <CardHead title={`Phụ lục (${c.appendices.length})`} onReload={info.reload} loading={info.loading} />
+        <ImportDocs compact contractId={c.id} onDone={() => { info.reload(); items.reload() }} />
         {!c.appendices.length ? <Empty>Chưa có phụ lục.</Empty> : (
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Số</th><th>Loại</th><th>Ngày ký</th><th className="text-right">Giá trị HĐ sau PL</th><th>Thay đổi bên mua</th><th>Mặt hàng</th><th /></tr></thead>
+          <table className="w-full text-sm mt-4">
+            <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Số / tên</th><th>Loại</th><th>Ngày ký</th><th className="text-right">Giá trị HĐ sau PL</th><th>Thay đổi bên mua</th><th>Mặt hàng</th><th /></tr></thead>
             <tbody>
               {c.appendices.map((a: any) => (
                 <tr key={a.id} className="border-t">
                   <td className="py-2 font-medium">{a.appendixNumber}</td>
-                  <td>{a.kind === 'CATALOG' ? <span className="badge-blue">Danh mục hàng hóa</span> : <span className="badge-amber">Sửa đổi</span>}</td>
-                  <td>{dmy(a.signingDate)}</td>
+                  <td>{a.kind === 'CATALOG' ? <span className="badge-blue">Bảng giá / danh mục</span> : <span className="badge-amber">Sửa đổi</span>}</td>
+                  <td>{a.signingDate ? dmy(a.signingDate) : <span className="badge-amber">thiếu</span>}</td>
                   <td className="text-right">{a.newValue != null ? money(a.newValue) : <span className="text-slate-400">không đổi</span>}</td>
                   <td className="text-xs text-slate-600">{[a.buyerAddress && 'địa chỉ', a.buyerBank && 'tài khoản', a.buyerRep && 'đại diện', a.buyerPosition && 'chức vụ'].filter(Boolean).join(', ')}</td>
                   <td>{a._count.items}</td>
                   <td className="text-right whitespace-nowrap space-x-1">
+                    <button className="btn-secondary !px-2 !py-1" title="Sửa" onClick={() => setApEdit({ id: a.id, kind: a.kind, appendixNumber: a.appendixNumber, signingDate: ymd(a.signingDate), newValue: a.newValue ?? '', summary: a.summary ?? '', buyerAddress: a.buyerAddress ?? '', buyerBank: a.buyerBank ?? '', buyerRepTitle: a.buyerRepTitle ?? '', buyerRep: a.buyerRep ?? '', buyerPosition: a.buyerPosition ?? '' })}><Pencil size={14} /></button>
                     {a.fileName && <a className="btn-secondary !px-2 !py-1" href={`/api/appendices/${a.id}/file`} target="_blank"><Download size={14} /></a>}
-                    <button className="btn-danger !px-2 !py-1" onClick={() => confirm(`Xóa phụ lục ${a.appendixNumber}?`) && run(() => api(`/api/appendices/${a.id}`, { method: 'DELETE' }))}><Trash2 size={14} /></button>
+                    <button className="btn-danger !px-2 !py-1" onClick={() => confirm(`Xóa phụ lục ${a.appendixNumber}?`) && run(() => api(`/api/appendices/${a.id}`, { method: 'DELETE' }), 'Đã xóa phụ lục.', [info.reload, items.reload])}><Trash2 size={14} /></button>
                   </td>
                 </tr>
               ))}
@@ -115,22 +143,42 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
         )}
       </div>
 
+      {/* ── Danh mục hàng hóa ── */}
       <div className="card">
-        <div className="flex justify-between items-center mb-1">
-          <h2 className="font-semibold">Danh mục hàng hóa ({c.items.length} mặt hàng)</h2>
-          <button className="btn-secondary" onClick={() => setNewItem({ itemName: '', unitPrice: '' })}><Plus size={14} /> Thêm mặt hàng</button>
-        </div>
-        <p className="text-xs text-slate-500 mb-3">BBNT lấy Tên hàng, ĐVT, Đơn giá ở đây; chỉ lấy Số lượng từ file Sale. Tổng giá trị theo SL trúng thầu: {money(catalogTotal)} đ</p>
-        {!c.items.length ? <Empty>Chưa có mặt hàng. Tải phụ lục danh mục hàng hóa (Word có bảng) hoặc thêm tay.</Empty> : (
-          <div className="overflow-x-auto max-h-[480px]">
+        <CardHead title={`Danh mục hàng hóa (${items.data.length} mặt hàng)`} onReload={items.reload} loading={items.loading}>
+          <button className="btn-secondary !py-1" onClick={() => setNewItem({ itemName: '', unitPrice: '' })}><Plus size={14} /> Thêm tay</button>
+        </CardHead>
+        <Alert>{items.error}</Alert>
+        <p className="text-xs text-slate-500 mb-3">
+          BBNT lấy Tên hàng, ĐVT, Đơn giá ở đây; Số lượng lấy từ file Sale. Tổng theo SL trúng thầu: <b>{money(catalogTotal)} đ</b>
+          {items.data.length > 0 && Math.abs(catalogTotal - effValue) > 1 && <span className="text-amber-700"> — khác giá trị HĐ {money(effValue)} đ</span>}
+          {items.data.length > 0 && Math.abs(catalogTotal - effValue) <= 1 && <span className="text-green-700"> — khớp giá trị HĐ ✓</span>}
+        </p>
+        {!items.data.length ? <Empty>Chưa có mặt hàng — kéo thả file bảng giá vào ô ở mục Phụ lục.</Empty> : (
+          <div className="overflow-x-auto max-h-[520px]">
             <table className="w-full text-xs">
-              <thead className="text-left text-slate-500 sticky top-0 bg-white"><tr><th className="py-2">#</th><th>Mã</th><th>Tên hàng</th><th>Quy cách</th><th>ĐVT</th><th className="text-right">SL trúng thầu</th><th className="text-right">Đơn giá</th><th /></tr></thead>
+              <thead className="text-left text-slate-500 sticky top-0 bg-white">
+                <tr><th className="py-2">#</th><th>Mã</th><th>Tên hàng</th><th>Hoạt chất</th><th>Hàm lượng</th><th>Dạng / Đường dùng</th><th>Quy cách</th><th>SĐK</th><th>Nhà SX / Nước</th><th>ĐVT</th><th className="text-right">SL trúng thầu</th><th className="text-right">Đơn giá</th><th className="text-right">Thành tiền</th><th /></tr>
+              </thead>
               <tbody>
-                {c.items.map((i: any, n: number) => (
-                  <tr key={i.id} className="border-t">
-                    <td className="py-1.5 text-slate-400">{n + 1}</td><td>{i.itemCode}</td><td>{i.itemName}</td><td>{i.specification}</td><td>{i.unit}</td>
-                    <td className="text-right">{i.quantity != null ? money(i.quantity) : ''}</td><td className="text-right">{money(i.unitPrice)}</td>
-                    <td className="text-right"><button className="btn-danger !px-1.5 !py-0.5" onClick={() => confirm(`Xóa "${i.itemName}"?`) && run(() => api(`/api/catalog/${i.id}`, { method: 'DELETE' }))}><Trash2 size={12} /></button></td>
+                {items.data.map((i, n) => (
+                  <tr key={i.id} className="border-t align-top">
+                    <td className="py-1.5 text-slate-400">{n + 1}</td>
+                    <td className="whitespace-nowrap">{i.itemCode}</td>
+                    <td className="font-medium">{i.itemName}</td>
+                    <td>{i.activeIngr}</td>
+                    <td>{i.specification}</td>
+                    <td>{[i.dosageForm, i.route].filter(Boolean).join(' / ')}</td>
+                    <td>{i.packing}</td>
+                    <td>{i.regNumber}</td>
+                    <td>{[i.manufacturer, i.country].filter(Boolean).join(' / ')}</td>
+                    <td>{i.unit}</td>
+                    <td className="text-right">{i.quantity != null ? money(i.quantity) : ''}</td>
+                    <td className="text-right">{money(i.unitPrice)}</td>
+                    <td className="text-right">{i.quantity != null ? money(i.quantity * i.unitPrice) : ''}</td>
+                    <td className="text-right">
+                      <button className="btn-danger !px-1.5 !py-0.5" disabled={i._count?.invoiceLines > 0} title={i._count?.invoiceLines ? 'Đã có hóa đơn dùng mặt hàng này' : 'Xóa'} onClick={() => confirm(`Xóa "${i.itemName}"?`) && run(() => api(`/api/catalog/${i.id}`, { method: 'DELETE' }), undefined, [items.reload])}><Trash2 size={12} /></button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -142,63 +190,42 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
       {newItem && (
         <Modal title="Thêm mặt hàng" onClose={() => setNewItem(null)}>
           <div className="grid grid-cols-2 gap-3">
-            {[['itemName', 'Tên hàng *'], ['itemCode', 'Mã'], ['specification', 'Quy cách'], ['unit', 'ĐVT'], ['quantity', 'SL trúng thầu'], ['unitPrice', 'Đơn giá *']].map(([k, l]) => (
+            {[['itemName', 'Tên hàng *'], ['itemCode', 'Mã'], ['specification', 'Hàm lượng'], ['packing', 'Quy cách'], ['unit', 'ĐVT'], ['quantity', 'SL trúng thầu'], ['unitPrice', 'Đơn giá *']].map(([k, l]) => (
               <Field key={k} label={l}><input className="input" value={newItem[k] ?? ''} onChange={e => setNewItem({ ...newItem, [k]: e.target.value })} /></Field>
             ))}
             <div className="col-span-2 flex justify-end gap-2">
               <button className="btn-secondary" onClick={() => setNewItem(null)}>Hủy</button>
-              <button className="btn-primary" onClick={() => run(() => api(`/api/contracts/${c.id}/items`, { body: newItem })).then(ok => ok && setNewItem(null))}>Thêm</button>
+              <button className="btn-primary" onClick={() => run(() => api(`/api/contracts/${c.id}/items`, { body: newItem }), 'Đã thêm mặt hàng.', [items.reload]).then(ok => ok && setNewItem(null))}>Thêm</button>
             </div>
           </div>
         </Modal>
       )}
 
-      {apOpen && (
-        <Modal title="Tải phụ lục" onClose={() => setApOpen(false)} wide>
-          {!ap ? (
-            <div className="space-y-3">
-              <DocUpload kind="appendix" onParsed={onApParsed} />
-              <button className="btn-secondary" onClick={() => onApParsed({ warnings: [], items: [] })}>Nhập tay (không có file)</button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {ap.parsed.fileName && <p className="text-sm">File: <b>{ap.parsed.fileName}</b></p>}
-              {ap.parsed.fileName && <ParsedWarnings r={ap.parsed} />}
-              <div className="grid grid-cols-4 gap-3">
-                <Field label="Loại phụ lục *" className="col-span-2">
-                  <select className="input" value={ap.kind} onChange={apSet('kind')}>
-                    <option value="CATALOG">Phụ lục danh mục hàng hóa (bảng giá, ĐVT)</option>
-                    <option value="AMENDMENT">Phụ lục sửa đổi (giá trị / thông tin bên mua)</option>
-                  </select>
-                </Field>
-                <Field label="Số phụ lục *"><input className="input" value={ap.appendixNumber} onChange={apSet('appendixNumber')} /></Field>
-                <Field label="Ngày ký *"><input type="date" className="input" value={ap.signingDate} onChange={apSet('signingDate')} /></Field>
-                {ap.kind === 'AMENDMENT' && (
-                  <>
-                    <Field label="Giá trị HĐ sau phụ lục (đồng)" className="col-span-2" hint="Để trống nếu phụ lục không thay đổi giá trị hợp đồng"><input className="input" value={ap.newValue} onChange={apSet('newValue')} /></Field>
-                    <Field label="Tóm tắt nội dung" className="col-span-2"><input className="input" value={ap.summary} onChange={apSet('summary')} /></Field>
-                    <p className="col-span-4 text-xs text-slate-500">Chỉ điền ô nào phụ lục THAY ĐỔI so với hợp đồng (ô trống = giữ nguyên). {ap.detectedBuyer?.address && <>Đọc được trong file: địa chỉ “{ap.detectedBuyer.address}”{ap.detectedBuyer.bank && <>, tài khoản “{ap.detectedBuyer.bank}”</>}.</>}</p>
-                    {partyFields.map(([k, l]) => (
-                      <Field key={k} label={l + ' (mới)'} className={k === 'buyerAddress' || k === 'buyerBank' ? 'col-span-2' : ''}><input className="input" value={ap[k]} onChange={apSet(k)} /></Field>
-                    ))}
-                  </>
-                )}
-              </div>
-              <div>
-                <p className="label">Mặt hàng trong phụ lục ({ap.items.length} dòng)</p>
-                <ItemsEditor items={ap.items} onChange={items => setAp({ ...ap, items })} />
-              </div>
-              <SourceText text={ap.parsed.text} />
-              <Alert>{error}</Alert>
-              <div className="flex justify-end gap-2">
-                <button className="btn-secondary" onClick={() => setAp(null)}>Chọn file khác</button>
-                <button className="btn-primary" onClick={() => {
-                  const { parsed, detectedBuyer, ...body } = ap
-                  run(() => api('/api/appendices', { body: { ...body, contractId: c.id } }), 'Đã lưu phụ lục.').then(ok => ok && setApOpen(false))
-                }}>Lưu phụ lục</button>
-              </div>
-            </div>
-          )}
+      {apEdit && (
+        <Modal title={`Sửa phụ lục ${apEdit.appendixNumber}`} onClose={() => setApEdit(null)} wide>
+          <div className="grid grid-cols-4 gap-3">
+            <Field label="Loại" className="col-span-2">
+              <select className="input" value={apEdit.kind} onChange={e => setApEdit({ ...apEdit, kind: e.target.value })}>
+                <option value="CATALOG">Bảng giá / danh mục hàng hóa</option>
+                <option value="AMENDMENT">Phụ lục sửa đổi (giá trị / thông tin bên mua)</option>
+              </select>
+            </Field>
+            <Field label="Số phụ lục"><input className="input" value={apEdit.appendixNumber} onChange={e => setApEdit({ ...apEdit, appendixNumber: e.target.value })} /></Field>
+            <Field label="Ngày ký"><input type="date" className="input" value={apEdit.signingDate} onChange={e => setApEdit({ ...apEdit, signingDate: e.target.value })} /></Field>
+            {apEdit.kind === 'AMENDMENT' && (
+              <>
+                <Field label="Giá trị HĐ sau phụ lục" className="col-span-2" hint="Trống = không đổi"><input className="input" value={apEdit.newValue} onChange={e => setApEdit({ ...apEdit, newValue: e.target.value })} /></Field>
+                <Field label="Tóm tắt" className="col-span-2"><input className="input" value={apEdit.summary} onChange={e => setApEdit({ ...apEdit, summary: e.target.value })} /></Field>
+                {PARTY.map(([k, l]) => (
+                  <Field key={k} label={l + ' (mới)'} className={k === 'buyerAddress' || k === 'buyerBank' ? 'col-span-2' : ''}><input className="input" value={apEdit[k]} onChange={e => setApEdit({ ...apEdit, [k]: e.target.value })} /></Field>
+                ))}
+              </>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 mt-4">
+            <button className="btn-secondary" onClick={() => setApEdit(null)}>Hủy</button>
+            <button className="btn-primary" onClick={() => run(() => api(`/api/appendices/${apEdit.id}`, { method: 'PATCH', body: apEdit }), 'Đã lưu phụ lục.', [info.reload]).then(ok => ok && setApEdit(null))}>Lưu</button>
+          </div>
         </Modal>
       )}
     </div>

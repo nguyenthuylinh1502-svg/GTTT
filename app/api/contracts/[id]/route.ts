@@ -13,8 +13,8 @@ export const GET = handle(async (_r: Request, { params }: Ctx) => {
     where: { id: Number(params.id) },
     include: {
       hospital: true,
-      appendices: { orderBy: { signingDate: 'asc' }, select: { id: true, kind: true, appendixNumber: true, signingDate: true, newValue: true, buyerAddress: true, buyerBank: true, buyerRep: true, buyerRepTitle: true, buyerPosition: true, summary: true, fileName: true, _count: { select: { items: true } } } },
-      items: { orderBy: { id: 'asc' } },
+      appendices: { orderBy: [{ signingDate: 'asc' }, { id: 'asc' }], select: { id: true, kind: true, appendixNumber: true, signingDate: true, newValue: true, buyerAddress: true, buyerBank: true, buyerRep: true, buyerRepTitle: true, buyerPosition: true, summary: true, fileName: true, _count: { select: { items: true } } } },
+      _count: { select: { items: true, invoices: true } },
     },
   })
   const { extractedText: _omit, ...rest } = c
@@ -27,7 +27,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   const data: Record<string, unknown> = {}
   for (const f of CONTRACT_FIELDS) if (b[f] !== undefined) data[f] = str(b[f])
   if (data.contractNumber === null) throw new HttpError(400, 'Số hợp đồng không được để trống')
-  if (b.signingDate !== undefined) data.signingDate = day(b.signingDate) ?? undefined
+  if (b.signingDate !== undefined) data.signingDate = day(b.signingDate)
   if (b.totalValue !== undefined) data.totalValue = num(b.totalValue) ?? undefined
   if (b.isActive !== undefined) data.isActive = !!b.isActive
   return NextResponse.json(await prisma.contract.update({ where: { id: Number(params.id) }, data }))

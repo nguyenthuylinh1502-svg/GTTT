@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { HttpError } from '@/lib/auth'
 import { readFile, saveFileUnique } from '@/lib/storage'
 import { builtinTemplate } from './builtinTemplates'
-import { renderDocx } from './render'
+import { renderDocx, validateTemplate } from './render'
 import { build08AData, buildBBNTData } from './data'
 
 export type DocType = 'MAU_08A' | 'BBNT'
@@ -19,10 +19,16 @@ export interface GenerateParams {
 }
 
 export async function pickTemplate(hospitalId: number, docType: DocType) {
-  const t =
-    (await prisma.docTemplate.findFirst({ where: { hospitalId, docType, isActive: true }, orderBy: { createdAt: 'desc' } })) ??
-    (await prisma.docTemplate.findFirst({ where: { hospitalId: null, docType, isActive: true }, orderBy: { createdAt: 'desc' } }))
-  return t ? { id: t.id, name: t.name, buf: () => readFile(t.fileKey) } : { id: null, name: 'Mẫu gốc của hệ thống', buf: () => builtinTemplate(docType) }
+  // Mẫu của viện → mẫu chung → mẫu gốc. Bỏ qua mẫu không có thẻ {…} hoặc file đã mất.
+  const list = [
+    ...(await prisma.docTemplate.findMany({ where: { hospitalId, docType, isActive: true }, orderBy: { createdAt: 'desc' } })),
+    ...(await prisma.docTemplate.findMany({ where: { hospitalId: null, docType, isActive: true }, orderBy: { createdAt: 'desc' } })),
+  ]
+  for (const t of list) {
+    const buf = await readFile(t.fileKey).catch(() => null)
+    if (buf && !validateTemplate(buf)) return { id: t.id as number | null, name: t.name, buf: async () => buf }
+  }
+  return { id: null, name: 'Mẫu gốc của hệ thống', buf: () => builtinTemplate(docType) }
 }
 
 export async function previewData(p: GenerateParams) {

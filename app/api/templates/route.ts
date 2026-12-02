@@ -24,7 +24,7 @@ export const POST = handle(async (req: Request) => {
   const hospital = hospitalId ? await prisma.hospital.findUniqueOrThrow({ where: { id: hospitalId } }) : null
   const { name, buf } = await readUpload(form, 'file', ['.docx'])
   const err = validateTemplate(buf)
-  if (err) throw new HttpError(400, 'Mẫu bị lỗi thẻ: ' + err)
+  if (err) throw new HttpError(400, err.startsWith('File này') ? err : 'Mẫu bị lỗi thẻ: ' + err)
   const saved = await saveFileUnique(`templates/${hospital?.shortName ?? '_chung'}`, name, buf)
   // Mẫu mới thay thế mẫu cũ cùng loại của viện đó
   await prisma.docTemplate.updateMany({ where: { hospitalId, docType, isActive: true }, data: { isActive: false } })

@@ -2,7 +2,7 @@
 // Sinh 08A / BBNT: chọn → xem trước dữ liệu (sửa được) → sinh file .docx
 import { useEffect, useState } from 'react'
 import { Wand2, Download, Eye } from 'lucide-react'
-import { api, useApi, Alert, Field, PageHeader, dmy, money, ymd } from '@/components/ui'
+import { api, useApi, Alert, RefreshButton, Field, PageHeader, dmy, money, ymd } from '@/components/ui'
 
 type Kind = 'MAU_08A' | 'BBNT'
 
@@ -43,7 +43,7 @@ export default function GeneratePage() {
   const [month, setMonth] = useState('')
   const [day, setDay] = useState('')
   const [docDate, setDocDate] = useState('')
-  const { data: invoices } = useApi<any[]>(contractId && month ? `/api/sales/invoices?contractId=${contractId}&month=${month}` : null, [])
+  const { data: invoices, reload: reloadInv, loading: invLoading } = useApi<any[]>(contractId && month ? `/api/sales/invoices?contractId=${contractId}&month=${month}` : null, [])
   const [preview, setPreview] = useState<any>(null)
   const [data, setData] = useState<any>(null)
   const [error, setError] = useState('')
@@ -141,7 +141,7 @@ export default function GeneratePage() {
           </Field>
         )}
         <div className="col-span-4 flex items-center justify-between">
-          <p className="text-xs text-slate-500">{month && contractId ? `${invoices.length} hóa đơn trong tháng · tổng ${money(invoices.reduce((s, i) => s + i.totalAmount, 0))} đ` : ''}</p>
+          <p className="text-xs text-slate-500">{month && contractId && <RefreshButton onClick={reloadInv} loading={invLoading} />} {month && contractId ? `${invoices.length} hóa đơn trong tháng · tổng ${money(invoices.reduce((s, i) => s + i.totalAmount, 0))} đ` : ''}</p>
           <button className="btn-primary" disabled={!ready || busy} onClick={doPreview}><Eye size={16} /> Xem trước dữ liệu</button>
         </div>
       </div>

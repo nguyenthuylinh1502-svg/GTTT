@@ -11,7 +11,7 @@ export function hospitalData(body: any) {
   return d
 }
 
-export const CONTRACT_FIELDS = ['contractNumber', 'contractKind', 'category', 'buyerName', 'buyerTaxCode', 'buyerAddress', 'buyerBank', 'buyerRep', 'buyerRepTitle', 'buyerPosition'] as const
+export const CONTRACT_FIELDS = ['contractNumber', 'contractKind', 'category', 'packageName', 'buyerName', 'buyerTaxCode', 'buyerAddress', 'buyerBank', 'buyerRep', 'buyerRepTitle', 'buyerPosition'] as const
 
 export const APPENDIX_FIELDS = ['appendixNumber', 'buyerAddress', 'buyerBank', 'buyerRep', 'buyerRepTitle', 'buyerPosition', 'summary'] as const
 
@@ -23,6 +23,7 @@ export function itemRows(items: any[]) {
       itemName: String(i.itemName).trim(),
       activeIngr: str(i.activeIngr),
       specification: str(i.specification),
+      packing: str(i.packing),
       unit: str(i.unit),
       quantity: num(i.quantity),
       unitPrice: Number(i.unitPrice),

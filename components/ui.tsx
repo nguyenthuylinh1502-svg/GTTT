@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
-import { X, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { X, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
 
 /** Gọi API, tự ném lỗi tiếng Việt từ server. */
 export async function api<T = any>(url: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
@@ -87,6 +87,28 @@ export function Alert({ kind = 'error', children }: { kind?: 'error' | 'warn' | 
     <div className={`flex gap-2 items-start border rounded-lg px-3 py-2 text-sm ${cls}`}>
       <Icon size={16} className="mt-0.5 flex-shrink-0" />
       <div className="space-y-0.5">{children}</div>
+    </div>
+  )
+}
+
+/** Nút tải lại riêng 1 mục (không tải lại cả trang). */
+export function RefreshButton({ onClick, loading }: { onClick: () => void; loading?: boolean }) {
+  return (
+    <button type="button" className="btn-secondary !px-2 !py-1" onClick={onClick} disabled={loading} title="Tải lại mục này" aria-label="Tải lại mục này">
+      <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+    </button>
+  )
+}
+
+/** Tiêu đề 1 mục (card) có nút tải lại + các nút khác bên phải. */
+export function CardHead({ title, onReload, loading, children }: { title: React.ReactNode; onReload?: () => void; loading?: boolean; children?: React.ReactNode }) {
+  return (
+    <div className="flex justify-between items-center gap-2 mb-3">
+      <h2 className="font-semibold">{title}</h2>
+      <div className="flex items-center gap-2">
+        {children}
+        {onReload && <RefreshButton onClick={onReload} loading={loading} />}
+      </div>
     </div>
   )
 }

@@ -5,6 +5,13 @@ import { handle, HttpError, requireUser } from '@/lib/auth'
 import { num } from '@/lib/upload'
 import { itemRows } from '@/lib/fields'
 
+export const dynamic = 'force-dynamic'
+
+export const GET = handle(async (_r: Request, { params }: { params: { id: string } }) => {
+  await requireUser()
+  return NextResponse.json(await prisma.catalogItem.findMany({ where: { contractId: Number(params.id) }, orderBy: { id: 'asc' }, include: { _count: { select: { invoiceLines: true } } } }))
+})
+
 export const POST = handle(async (req: Request, { params }: { params: { id: string } }) => {
   await requireUser('HOP_DONG', 'edit')
   const contractId = Number(params.id)

@@ -9,7 +9,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   await requireUser('HOP_DONG', 'edit')
   const b = await req.json()
   const data: Record<string, unknown> = {}
-  for (const f of ['itemCode', 'itemName', 'activeIngr', 'specification', 'unit'] as const) if (b[f] !== undefined) data[f] = str(b[f])
+  for (const f of ['itemCode', 'itemName', 'activeIngr', 'specification', 'route', 'dosageForm', 'packing', 'expiry', 'regNumber', 'manufacturer', 'country', 'unit'] as const) if (b[f] !== undefined) data[f] = str(b[f])
   if (b.unitPrice !== undefined) data.unitPrice = num(b.unitPrice) ?? undefined
   if (b.quantity !== undefined) data.quantity = num(b.quantity)
   if (data.itemName === null) delete data.itemName

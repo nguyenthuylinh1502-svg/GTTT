@@ -1,7 +1,7 @@
 'use client'
 import { Fragment, useState } from 'react'
 import { Upload, Trash2, Plus, ChevronDown, ChevronRight } from 'lucide-react'
-import { api, useApi, Alert, Empty, Field, PageHeader, dmy, money } from '@/components/ui'
+import { api, useApi, Alert, RefreshButton, Empty, Field, PageHeader, dmy, money } from '@/components/ui'
 
 function thisMonth() {
   const d = new Date()
@@ -169,7 +169,7 @@ function InvoicesTab({ hospitals }: { hospitals: any[] }) {
   const [hospitalId, setHospitalId] = useState('')
   const [month, setMonth] = useState('')
   const q = new URLSearchParams({ ...(hospitalId && { hospitalId }), ...(month && { month }) }).toString()
-  const { data: list, reload, error } = useApi<any[]>(`/api/sales/invoices?${q}`, [])
+  const { data: list, reload, loading, error } = useApi<any[]>(`/api/sales/invoices?${q}`, [])
   const [open, setOpen] = useState<number | null>(null)
   async function del(id: number) {
     if (!confirm('Xóa hóa đơn này? (Các file 08A/BBNT đã sinh vẫn giữ nguyên)')) return
@@ -183,6 +183,7 @@ function InvoicesTab({ hospitals }: { hospitals: any[] }) {
   return (
     <div className="space-y-3">
       <div className="flex gap-3">
+        <RefreshButton onClick={reload} loading={loading} />
         <select className="input max-w-xs" value={hospitalId} onChange={e => setHospitalId(e.target.value)}>
           <option value="">— Tất cả khách hàng —</option>
           {hospitals.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
@@ -221,7 +222,7 @@ function InvoicesTab({ hospitals }: { hospitals: any[] }) {
 }
 
 function PaymentsTab({ hospitals }: { hospitals: any[] }) {
-  const { data: list, reload } = useApi<any[]>('/api/payments', [])
+  const { data: list, reload, loading } = useApi<any[]>('/api/payments', [])
   const [f, setF] = useState<any>({ hospitalId: '', contractId: '', paidDate: '', amount: '', note: '' })
   const { data: contracts } = useApi<any[]>(f.hospitalId ? `/api/contracts?hospitalId=${f.hospitalId}` : null, [])
   const [error, setError] = useState('')
@@ -238,6 +239,7 @@ function PaymentsTab({ hospitals }: { hospitals: any[] }) {
   return (
     <div className="space-y-3">
       <div className="card">
+        <div className="float-right"><RefreshButton onClick={reload} loading={loading} /></div>
         <p className="text-sm text-slate-600 mb-3">Dùng cho viện tính lũy kế Mục 6 “theo tiền về”: lũy kế = tổng tiền đã về đến hết tháng của mẫu 08A.</p>
         <div className="grid grid-cols-6 gap-3 items-end">
           <Field label="Khách hàng *" className="col-span-2">
@@ -278,9 +280,10 @@ function PaymentsTab({ hospitals }: { hospitals: any[] }) {
 }
 
 function FilesTab() {
-  const { data: list, reload } = useApi<any[]>('/api/sales/uploads', [])
+  const { data: list, reload, loading } = useApi<any[]>('/api/sales/uploads', [])
   return (
     <div className="card p-0">
+      <div className="float-right p-3"><RefreshButton onClick={reload} loading={loading} /></div>
       <p className="text-sm text-slate-600 p-3">Có thể xóa file Sale gốc sau khi đã nhập: hóa đơn đã nhập và các file 08A / BBNT đã sinh vẫn giữ nguyên.</p>
       <table className="w-full text-sm">
         <thead className="bg-slate-50 text-left text-xs text-slate-500"><tr><th className="p-3">File</th><th>Ngày tải</th><th>Người tải</th><th>Số hóa đơn</th><th /></tr></thead>

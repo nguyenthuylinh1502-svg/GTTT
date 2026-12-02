@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
-import { Plus, Trash2, Download, Upload } from 'lucide-react'
-import { api, useApi, Alert, Empty, Field, PageHeader } from '@/components/ui'
+import { Plus, Trash2, Download, Upload, FileText, Check } from 'lucide-react'
+import { api, useApi, Alert, CardHead, Empty, Field, PageHeader } from '@/components/ui'
 import { COMMON_TAGS, TAGS_08A, TAGS_BBNT } from '@/lib/docs/tags'
 
 const MODES: Record<string, string> = {
@@ -12,18 +12,135 @@ const MODES: Record<string, string> = {
 }
 
 export default function RulesPage() {
-  const { data: hospitals } = useApi<any[]>('/api/hospitals', [])
+  const hs = useApi<any[]>('/api/hospitals', [])
+  const rules = useApi<any[]>('/api/rules', [])
   return (
     <div className="p-6 space-y-6">
       <PageHeader title="Quy tắc lũy kế & Mẫu riêng" desc="Quy tắc từ File Note: mỗi viện / danh mục tính lũy kế Mục 6 khác nhau. Mẫu riêng: viện nào có câu chữ khác thì tải mẫu Word riêng cho viện đó." />
-      <RulesCard hospitals={hospitals} />
-      <TemplatesCard hospitals={hospitals} />
+      <QuickRulesCard hs={hs} rules={rules} />
+      <RulesCard hospitals={hs.data} rulesApi={rules} />
+      <TemplatesCard hospitals={hs.data} />
     </div>
   )
 }
 
-function RulesCard({ hospitals }: { hospitals: any[] }) {
-  const { data: rules, reload } = useApi<any[]>('/api/rules', [])
+const SHORT: Record<string, string> = {
+  PREVIOUS_ONLY: 'Các đơn trước',
+  INCLUDE_CURRENT: 'Gồm cả đơn này',
+  BY_PAYMENT_RECEIVED: 'Theo tiền đã về',
+  NONE: 'Không lũy kế',
+}
+
+/** Bảng tích nhanh: mỗi viện 1 dòng, tích ô cách tính → lưu ngay. Tải File Note để hệ thống tự tích gợi ý. */
+function QuickRulesCard({ hs, rules }: { hs: ReturnType<typeof useApi<any[]>>; rules: ReturnType<typeof useApi<any[]>> }) {
+  const [sugg, setSugg] = useState<Record<number, { mode: string; line: string }>>({})
+  const [unmatched, setUnmatched] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [msg, setMsg] = useState('')
+  const current = (hid: number) => rules.data.find(r => r.hospitalId === hid && !r.contractId && !r.category && r.isActive)
+
+  async function save(items: { hospitalId: number; mode: string | null; description?: string }[], ok: string) {
+    setBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      await api('/api/rules/quick', { method: 'PUT', body: { items } })
+      setMsg(ok)
+      rules.reload()
+    } catch (e: any) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function readNote(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true)
+    setError('')
+    setMsg('')
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const r = await api<any>('/api/rules/note', { form: fd })
+      setSugg(Object.fromEntries(r.suggestions.map((s: any) => [s.hospitalId, { mode: s.mode, line: s.line }])))
+      setUnmatched(r.unmatched)
+      setMsg(r.suggestions.length ? `Đọc "${r.fileName}": gợi ý ${r.suggestions.length} viện (ô viền vàng). Kiểm tra rồi bấm "Áp dụng gợi ý".` : `Không tìm thấy tên viện + cách tính trong "${r.fileName}".`)
+    } catch (err: any) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pending = Object.entries(sugg)
+  return (
+    <div className="card space-y-3">
+      <CardHead title="Tích nhanh cách tính lũy kế Mục 6 theo từng viện" onReload={() => { rules.reload(); hs.reload() }} loading={rules.loading || hs.loading}>
+        <label className={'btn-secondary !py-1 cursor-pointer ' + (busy ? 'opacity-50' : '')}>
+          <FileText size={14} /> Đọc File Note
+          <input type="file" accept=".docx,.doc,.pdf,.xlsx,.xls,.csv,.txt" className="hidden" onChange={readNote} disabled={busy} />
+        </label>
+        {pending.length > 0 && (
+          <button className="btn-primary !py-1" disabled={busy} onClick={() => save(pending.map(([hid, s]) => ({ hospitalId: Number(hid), mode: s.mode, description: 'File Note: ' + s.line })), `Đã áp dụng ${pending.length} gợi ý.`).then(() => setSugg({}))}>
+            <Check size={14} /> Áp dụng gợi ý ({pending.length})
+          </button>
+        )}
+      </CardHead>
+      <p className="text-xs text-slate-500">Bấm vào ô để chọn — lưu ngay. Bấm lại ô đang chọn để bỏ (về mặc định “các đơn trước”). File Note có thể là Word, PDF, Excel hoặc txt, mỗi dòng ghi tên viện và cách tính, VD: “BV Ba Bể: lũy kế cả đơn này”, “TTYT Na Rì tính theo tiền đã về”.</p>
+      <Alert>{error}</Alert>
+      {msg && <Alert kind="ok">{msg}</Alert>}
+      {unmatched.length > 0 && <Alert kind="warn">Dòng có cách tính nhưng không nhận ra viện: {unmatched.map((u, i) => <div key={i}>• {u}</div>)}</Alert>}
+      {!hs.data.length ? <Empty>Chưa có khách hàng — tải hợp đồng lên trước, khách hàng sẽ tự được tạo.</Empty> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-slate-500">
+              <tr><th className="text-left py-2">Khách hàng</th>{Object.entries(SHORT).map(([k, v]) => <th key={k} className="px-2 text-center" title={MODES[k]}>{v}</th>)}<th className="text-left pl-3">Ghi chú</th></tr>
+            </thead>
+            <tbody>
+              {hs.data.map(h => {
+                const cur = current(h.id)
+                const sg = sugg[h.id]
+                return (
+                  <tr key={h.id} className="border-t">
+                    <td className="py-2 font-medium">{h.name}</td>
+                    {Object.keys(SHORT).map(m => {
+                      const on = cur?.cumulativeMode === m
+                      const suggested = sg?.mode === m
+                      return (
+                        <td key={m} className="text-center px-2">
+                          <input
+                            type="checkbox"
+                            className={'w-5 h-5 cursor-pointer ' + (suggested ? 'outline outline-2 outline-amber-400 rounded' : '')}
+                            checked={suggested || (on && !sg)}
+                            disabled={busy}
+                            onChange={() => {
+                              if (sg) {
+                                const { [h.id]: _x, ...rest } = sugg
+                                setSugg(rest)
+                                if (suggested) return save([{ hospitalId: h.id, mode: m, description: 'File Note: ' + sg.line }], `${h.name}: ${SHORT[m]}`)
+                              }
+                              save([{ hospitalId: h.id, mode: on ? null : m }], `${h.name}: ${on ? 'bỏ chọn (dùng mặc định)' : SHORT[m]}`)
+                            }}
+                          />
+                        </td>
+                      )
+                    })}
+                    <td className="pl-3 text-xs text-slate-500">{sg ? <span className="text-amber-700">Gợi ý: “{sg.line}”</span> : cur?.description}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RulesCard({ hospitals, rulesApi }: { hospitals: any[]; rulesApi: ReturnType<typeof useApi<any[]>> }) {
+  const { data: rules, reload, loading } = rulesApi
   const [f, setF] = useState<any>({ hospitalId: '', contractId: '', category: '', cumulativeMode: 'PREVIOUS_ONLY', description: '' })
   const { data: contracts } = useApi<any[]>(f.hospitalId ? `/api/contracts?hospitalId=${f.hospitalId}` : null, [])
   const [error, setError] = useState('')
@@ -38,8 +155,9 @@ function RulesCard({ hospitals }: { hospitals: any[] }) {
     }
   }
   return (
-    <div className="card space-y-3">
-      <h2 className="font-semibold">Quy tắc tính lũy kế Mục 6 (mẫu 08A)</h2>
+    <details className="card space-y-3">
+      <summary className="font-semibold cursor-pointer">Quy tắc chi tiết (theo hợp đồng / danh mục) — {rules.length} quy tắc</summary>
+      <CardHead title="" onReload={reload} loading={loading} />
       <p className="text-xs text-slate-500">Ưu tiên khi trùng: theo hợp đồng › theo viện + danh mục › theo viện › quy tắc chung. Chưa có quy tắc nào khớp thì mặc định “tổng các đơn trước”. Ở bước xem trước vẫn sửa tay được số lũy kế.</p>
       <div className="grid grid-cols-6 gap-3 items-end">
         <Field label="Khách hàng">
@@ -79,12 +197,12 @@ function RulesCard({ hospitals }: { hospitals: any[] }) {
         </tbody>
       </table>
       {!rules.length && <Empty>Chưa có quy tắc riêng.</Empty>}
-    </div>
+    </details>
   )
 }
 
 function TemplatesCard({ hospitals }: { hospitals: any[] }) {
-  const { data: list, reload } = useApi<any[]>('/api/templates', [])
+  const { data: list, reload, loading } = useApi<any[]>('/api/templates', [])
   const [hospitalId, setHospitalId] = useState('')
   const [docType, setDocType] = useState('MAU_08A')
   const [error, setError] = useState('')
@@ -109,7 +227,7 @@ function TemplatesCard({ hospitals }: { hospitals: any[] }) {
   }
   return (
     <div className="card space-y-3">
-      <h2 className="font-semibold">Mẫu riêng từng viện (Word có thẻ)</h2>
+      <CardHead title="Mẫu riêng từng viện (Word có thẻ)" onReload={reload} loading={loading} />
       <ol className="text-sm text-slate-600 list-decimal ml-5 space-y-1">
         <li>Tải <b>mẫu gốc</b> về: <a className="text-blue-600 underline" href="/api/templates/builtin?type=MAU_08A">Mẫu gốc 08A</a> · <a className="text-blue-600 underline" href="/api/templates/builtin?type=BBNT">Mẫu gốc BBNT</a></li>
         <li>Mở bằng Word, sửa câu chữ / bố cục theo mẫu của viện. Giữ nguyên các thẻ trong ngoặc nhọn như <code>{'{so_hop_dong}'}</code> (bảng thẻ ở dưới).</li>

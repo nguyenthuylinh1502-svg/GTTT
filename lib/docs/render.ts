@@ -35,7 +35,8 @@ export function renderDocx(template: Buffer, data: Record<string, unknown>): Buf
 export function validateTemplate(template: Buffer): string | null {
   try {
     const doc = new Docxtemplater(new PizZip(template), { paragraphLoop: true, linebreaks: true })
-    doc.getFullText()
+    if (!/\{[#\/^]?\s*[A-Za-z_][\w.]*\s*\}/.test(doc.getFullText()))
+      return 'File này là văn bản đã điền sẵn, KHÔNG có thẻ {…} nên hệ thống không biết chỗ nào để điền. Hãy tải "Mẫu gốc" về, sửa câu chữ trong đó rồi tải lên lại.'
     return null
   } catch (e: any) {
     const details = e?.properties?.errors?.map((x: any) => x?.properties?.explanation).filter(Boolean)

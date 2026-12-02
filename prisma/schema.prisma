@@ -78,10 +78,11 @@ model Contract {
   id             Int        @id @default(autoincrement())
   hospitalId     Int
   contractNumber String
-  signingDate    DateTime
+  signingDate    DateTime? // null = file không ghi ngày ký (sửa tay 1 ô)
   totalValue     Float // Giá trị hợp đồng đã ký
   category       String? // Danh mục: thuốc, vật tư, hóa chất... (để áp quy tắc lũy kế theo danh mục)
   contractKind   String     @default("Hợp đồng kinh tế")
+  packageName    String? // "Gói thầu thuốc generic"
   // Thông tin bên mua tại thời điểm ký (PL sửa đổi có thể ghi đè)
   buyerName      String?
   buyerTaxCode   String?
@@ -111,7 +112,7 @@ model Appendix {
   contractId     Int
   kind           String    @default("AMENDMENT") // CATALOG = PL danh mục hàng hóa | AMENDMENT = PL sửa đổi
   appendixNumber String
-  signingDate    DateTime
+  signingDate    DateTime?
   newValue       Float? // Giá trị HĐ sau phụ lục (null = không đổi)
   // Ghi đè thông tin bên mua (null = giữ nguyên)
   buyerAddress   String?
@@ -138,7 +139,14 @@ model CatalogItem {
   itemCode      String?
   itemName      String
   activeIngr    String? // Hoạt chất / thông số
-  specification String? // Quy cách, nồng độ
+  specification String? // Nồng độ - hàm lượng
+  route         String? // Đường dùng
+  dosageForm    String? // Dạng bào chế
+  packing       String? // Quy cách đóng gói
+  expiry        String? // Hạn dùng
+  regNumber     String? // SĐK / GPNK
+  manufacturer  String? // Cơ sở sản xuất
+  country       String? // Nước SX
   unit          String?
   unitPrice     Float
   quantity      Float? // SL trúng thầu

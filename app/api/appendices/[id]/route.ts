@@ -12,7 +12,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   const data: Record<string, unknown> = {}
   for (const f of APPENDIX_FIELDS) if (b[f] !== undefined) data[f] = str(b[f])
   if (data.appendixNumber === null) throw new HttpError(400, 'Số phụ lục không được để trống')
-  if (b.signingDate !== undefined) data.signingDate = day(b.signingDate) ?? undefined
+  if (b.signingDate !== undefined) data.signingDate = day(b.signingDate)
   if (b.newValue !== undefined) data.newValue = num(b.newValue)
   if (b.kind !== undefined) data.kind = b.kind === 'CATALOG' ? 'CATALOG' : 'AMENDMENT'
   return NextResponse.json(await prisma.appendix.update({ where: { id: Number(params.id) }, data }))

@@ -1,12 +1,12 @@
 'use client'
 import { useState } from 'react'
 import { Folder, FileText, Download, Trash2, ChevronDown, ChevronRight } from 'lucide-react'
-import { api, useApi, Alert, Empty, PageHeader } from '@/components/ui'
+import { api, useApi, Alert, RefreshButton, Empty, PageHeader } from '@/components/ui'
 
 type D = { id: number; docType: string; period: string; fileName: string; folderPath: string; createdBy: string | null; createdAt: string; hospital: { name: string; shortName: string } }
 
 export default function FilesPage() {
-  const { data: docs, reload, error } = useApi<D[]>('/api/documents', [])
+  const { data: docs, reload, loading, error } = useApi<D[]>('/api/documents', [])
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const [q, setQ] = useState('')
 
@@ -35,6 +35,7 @@ export default function FilesPage() {
     <div className="p-6">
       <PageHeader title="Kho file đã sinh" desc="Mỗi file được lưu cố định kèm toàn bộ dữ liệu lúc sinh — xóa dữ liệu Sale không ảnh hưởng. Sinh lại cùng kỳ sẽ tạo bản mới “(2)”, không ghi đè bản cũ.">
         <input className="input w-64" placeholder="Tìm theo tên file / viện…" value={q} onChange={e => setQ(e.target.value)} />
+        <RefreshButton onClick={reload} loading={loading} />
       </PageHeader>
       <Alert>{error}</Alert>
       <div className="card">

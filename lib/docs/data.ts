@@ -44,7 +44,10 @@ async function contractContext(contractId: number, asOf: Date) {
     repTitle: contract.buyerRepTitle || h.repTitle || '',
     position: contract.buyerPosition || h.position || '',
   }
-  const amendments = contract.appendices.filter(a => a.kind === 'AMENDMENT' && a.signingDate <= endOfDay(asOf))
+  if (!contract.signingDate) warnings.push(`Hợp đồng ${contract.contractNumber} chưa có ngày ký — mở hợp đồng, bấm "Sửa" để nhập.`)
+  // Phụ lục sửa đổi chưa có ngày ký: vẫn áp dụng (coi như đã ký) và nhắc nhập ngày
+  const amendments = contract.appendices.filter(a => a.kind === 'AMENDMENT' && (!a.signingDate || a.signingDate <= endOfDay(asOf)))
+  for (const a of amendments) if (!a.signingDate) warnings.push(`Phụ lục ${a.appendixNumber} chưa có ngày ký.`)
   let currentValue = contract.totalValue
   for (const a of amendments) {
     if (a.buyerAddress) buyer.address = a.buyerAddress

@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { Plus, RotateCcw, Trash2, Lock, Unlock, Pencil } from 'lucide-react'
-import { api, useApi, Alert, Field, Modal, PageHeader } from '@/components/ui'
+import { api, useApi, Alert, RefreshButton, Field, Modal, PageHeader } from '@/components/ui'
 import { MODULES, type ModuleKey, type PermissionMap } from '@/lib/permissions'
 
 type U = { id: number; phone: string; fullName: string | null; isAdmin: boolean; isActive: boolean; mustChangePw: boolean; permissions: PermissionMap }
@@ -44,7 +44,7 @@ function PermEditor({ value, onChange }: { value: PermissionMap; onChange: (v: P
 }
 
 export default function UsersPage() {
-  const { data: users, reload, error: loadErr } = useApi<U[]>('/api/users', [])
+  const { data: users, reload, loading, error: loadErr } = useApi<U[]>('/api/users', [])
   const [edit, setEdit] = useState<Partial<U> | null>(null)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
@@ -76,6 +76,7 @@ export default function UsersPage() {
   return (
     <div className="p-6">
       <PageHeader title="Tài khoản & Phân quyền" desc="Tên đăng nhập là số điện thoại; mật khẩu ban đầu cũng là số điện thoại. Mỗi người tự đổi mật khẩu sau khi đăng nhập. Hệ thống luôn giữ ít nhất 1 admin.">
+        <RefreshButton onClick={reload} loading={loading} />
         <button className="btn-primary" onClick={() => { setError(''); setEdit({ phone: '', fullName: '', isAdmin: false, permissions: {} }) }}>
           <Plus size={16} /> Thêm tài khoản
         </button>

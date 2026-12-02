@@ -16,7 +16,8 @@ export const fmtDate = (d: Date | string | null | undefined) => {
 }
 
 /** "ngày 27 tháng 02 năm 2026" */
-export const fmtDateLong = (d: Date | string) => {
+export const fmtDateLong = (d: Date | string | null | undefined) => {
+  if (!d) return 'ngày … tháng … năm …'
   const x = new Date(d)
   return `ngày ${pad(x.getDate())} tháng ${pad(x.getMonth() + 1)} năm ${x.getFullYear()}`
 }
