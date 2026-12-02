@@ -1,166 +1,49 @@
-# Medical Contract Manager 🏥
+# Quản lý Hợp đồng & Biểu mẫu (Mẫu 08A · BBNT)
 
-Hệ thống quản lý vòng đời hợp đồng y tế và tự động sinh **Mẫu 08A** / **Biên bản nghiệm thu/Bàn giao (BBNT/BBBG)** dạng file `.docx` chuẩn in ấn.
+Ứng dụng Next.js + Prisma (SQLite) cho bộ phận công nợ:
 
----
+**Khách hàng → Hợp đồng → Phụ lục danh mục (đơn giá, ĐVT) + Phụ lục sửa đổi → Hóa đơn từ file Sale → Mẫu 08A (theo tháng) & Biên bản bàn giao – nghiệm thu (theo ngày hoặc tháng).**
 
-## 🏗️ Kiến trúc phân cấp dữ liệu
+## Chức năng chính
 
-```
-Năm (Year)
- └── Tỉnh/Thành phố (Province)
-      └── Bệnh viện / Khách hàng (Hospital)
-           ├── Gói thầu (TenderPackage)
-           │    ├── Hợp đồng (Contract) ← LƯU VẾT VĨNH VIỄN
-           │    │    └── Phụ lục (Appendix) ← LƯU VẾT VĨNH VIỄN
-           │    └── Quy tắc (NoteRule) ← liên kết
-           ├── Dữ liệu Sale (SaleBatch) ← CÓ THỂ XÓA FILE GỐC
-           │    └── SaleItem
-           └── Snapshot kết quả (GeneratedDocumentSnapshot) ← VĨNH VIỄN
-                → Độc lập hoàn toàn với SaleBatch
-```
+| Phần | Mô tả |
+|---|---|
+| Đăng nhập & phân quyền | Tên đăng nhập = số điện thoại, mật khẩu ban đầu = số điện thoại. Lần đầu chạy: tạo tài khoản admin. Admin tạo tài khoản con, phân quyền từng chức năng (không / chỉ xem / xem & sửa). Luôn giữ ≥ 1 admin. Ai cũng tự đổi được mật khẩu. |
+| Hợp đồng & phụ lục | Tải file **.docx hoặc .pdf** → tự đọc số, ngày ký, giá trị, thông tin bên mua, bảng danh mục hàng hóa → người dùng kiểm tra rồi lưu. PDF scan (ảnh) không đọc được chữ → nhập tay. |
+| Dữ liệu Sale | Tải Excel → tự nhận cột theo tiêu đề, nhóm theo số hóa đơn. **Số lượng lấy từ Sale**; tên hàng, ĐVT, đơn giá lấy từ danh mục phụ lục. Báo lệch tiền / dòng không khớp. |
+| Mẫu 08A | Mục 4: căn cứ HĐ + các phụ lục, giá trị đã ký và sau điều chỉnh. Mục 5: BBNT theo ngày / tháng (cài đặt từng viện), bảng theo hóa đơn. Mục 6: lũy kế theo quy tắc File Note. Mục 8 = tổng hóa đơn. |
+| BBNT | Căn cứ HĐ, phụ lục, hóa đơn GTGT; bên mua theo HĐ + phụ lục gần nhất; bảng hàng; tổng bằng chữ. |
+| Trang ký | Ngắt trang cứng: 08A trang ký bắt đầu từ Mục 8; BBNT trang ký bắt đầu từ dòng “Tổng” → sai thông tin phía trên chỉ in lại trang đầu, không phải ký lại. |
+| Lề | Mọi file xuất: trái 1.18″ (3 cm), trên/phải/dưới 0.79″ (2 cm) — ép cả với mẫu riêng. |
+| Mẫu riêng | Tải mẫu gốc (Word có thẻ `{so_hop_dong}`…), sửa câu chữ cho từng viện, tải lên lại. |
+| Kho file | File đã sinh lưu bất biến kèm dữ liệu; xóa file Sale gốc không ảnh hưởng; sinh lại không ghi đè. |
 
----
+## Cài đặt & chạy
 
-## 🚀 Cài đặt & Chạy
-
-### Yêu cầu
-- Node.js >= 18
-- npm hoặc yarn
-
-### Các bước
+Yêu cầu Node.js ≥ 18.
 
 ```bash
-# 1. Giải nén và vào thư mục
-unzip medical-cm.zip && cd medical-cm
-
-# 2. Cài dependencies
 npm install
-
-# 3. Khởi tạo database SQLite
-npx prisma db push
-
-# 4. Seed dữ liệu mẫu (BV Bạch Mai + HĐ + Sale T3/2026)
-npm run db:seed
-
-# 5. Chạy ứng dụng
-npm run dev
-# → http://localhost:3000
+cp .env.example .env          # rồi điền AUTH_SECRET (chuỗi ngẫu nhiên ≥ 32 ký tự)
+npx prisma db push            # tạo database SQLite
+npm run db:seed               # (tuỳ chọn) dữ liệu mẫu tên giả
+npm run build && npm start    # → http://localhost:3000
 ```
 
-### Chuyển sang PostgreSQL (production)
-```bash
-# Sửa prisma/schema.prisma:
-# provider = "postgresql"
+Lần đầu mở app: nhập số điện thoại để tạo tài khoản admin, rồi đăng nhập với mật khẩu = số điện thoại đó.
 
-# Sửa .env:
-DATABASE_URL="postgresql://user:pass@localhost:5432/medical_cm"
-
-# Migrate
-npx prisma migrate dev
-```
-
----
-
-## 📁 Cấu trúc thư mục
+## Cấu trúc
 
 ```
-medical-contract-manager/
-├── prisma/
-│   ├── schema.prisma          # 8 bảng đầy đủ quan hệ
-│   └── seed.ts                # Dữ liệu mẫu BV Bạch Mai
-├── lib/
-│   ├── prisma.ts              # Singleton Prisma client
-│   ├── utils.ts
-│   └── engines/
-│       ├── contractMerger.ts  # Hợp nhất HĐ + PL mới nhất
-│       ├── ruleEngine.ts      # Giải quyết NoteRule → tính lũy kế Mục 6
-│       ├── docxBuilder.ts     # Xuất .docx chuẩn lề A4
-│       ├── snapshotManager.ts # Quản lý Snapshot bất biến + cây thư mục
-│       └── generateOrchestrator.ts  # Điều phối toàn bộ luồng sinh mẫu
-├── app/
-│   ├── layout.tsx
-│   ├── page.tsx               # Dashboard
-│   ├── hospitals/page.tsx     # Quản lý BV, Tỉnh, Năm
-│   ├── contracts/page.tsx     # Hợp đồng & Phụ lục
-│   ├── sale-batches/page.tsx  # Upload dữ liệu Sale + xóa mềm
-│   ├── generate/page.tsx      # Workflow sinh biểu mẫu 3 bước
-│   ├── explorer/page.tsx      # Kho kết quả dạng cây thư mục
-│   ├── note-rules/page.tsx    # Quy tắc nghiệp vụ từ File Note
-│   └── api/                   # 15+ REST API endpoints
-└── components/
-    └── Sidebar.tsx
+prisma/schema.prisma        Mô hình dữ liệu
+lib/auth.ts, session.ts     Đăng nhập (cookie ký HS256), kiểm tra quyền trong mọi API
+lib/permissions.ts          Danh sách chức năng phân quyền
+lib/parse/contractParser.ts Đọc HĐ / phụ lục (.docx, .pdf)
+lib/parse/saleParser.ts     Đọc Excel Sale
+lib/docs/builtinTemplates.ts Mẫu gốc 08A / BBNT (có thẻ, ngắt trang ký)
+lib/docs/data.ts            Tính dữ liệu: bên mua theo phụ lục, lũy kế, bảng hàng
+lib/docs/render.ts          Điền mẫu (docxtemplater) + ép lề
+lib/docs/tags.ts            Bảng thẻ cho mẫu riêng
+app/(app)/…                 Giao diện; app/api/… API
+storage/                    File tải lên & file đã sinh (không đưa lên git)
 ```
-
----
-
-## 🔧 Lề chuẩn xuất .docx
-
-| Vị trí   | Inch   | Twips (dxa) |
-|----------|--------|-------------|
-| Trái     | 1.18"  | 1701        |
-| Phải     | 0.79"  | 1138        |
-| Trên     | 0.79"  | 1138        |
-| Dưới     | 0.79"  | 1138        |
-
----
-
-## 📋 Quy tắc lũy kế Mục 6 (NoteRule)
-
-| Mode                   | Ý nghĩa                                      |
-|------------------------|----------------------------------------------|
-| `PREVIOUS_ONLY`        | Lũy kế = tổng CÁC KỲ TRƯỚC (không gồm kỳ này) |
-| `INCLUDE_CURRENT`      | Lũy kế = tổng KỂ CẢ KỲ NÀY (mặc định)       |
-| `BY_PAYMENT_RECEIVED`  | Lũy kế = tiền đã về TK thực tế              |
-| `NONE`                 | Không tính lũy kế                            |
-
-**Độ ưu tiên rule:** Gói thầu cụ thể > Bệnh viện > Toàn hệ thống (priority số cao = ưu tiên cao hơn)
-
----
-
-## 🛡️ Cơ chế Snapshot bất biến
-
-```
-1. Upload file Sale Excel → SaleBatch + SaleItems
-2. Chạy sinh biểu mẫu → Snapshot lưu toàn bộ:
-   - Dữ liệu HĐ + PL TẠI THỜI ĐIỂM TẠO (contractSnapshot JSON)
-   - Quy tắc đã áp dụng (ruleSnapshot JSON)  
-   - Input data đầy đủ (inputDataJson)
-   - File .docx vật lý trong /storage/[HospitalShortName]/[folder]/
-3. Xóa file Sale gốc → SaleBatch.isFileDeleted = true
-   ✓ SaleItems giữ nguyên trong DB
-   ✓ Snapshot không bị ảnh hưởng (saleBatchId → SetNull khi delete)
-   ✓ File .docx trong /storage/ vẫn có thể tải xuống
-```
-
----
-
-## 📂 Cây thư mục output (Output Explorer)
-
-```
-BachMai/
-├── MAU08A/
-│   └── 2026/
-│       ├── 08a T3.26.docx
-│       ├── 08a T4.26.docx
-│       └── 08a T7.26.docx
-└── BBNT/
-    └── 2026/
-        ├── BBBG 13.3.26.docx
-        ├── BBBG 29.7.26.docx
-        └── BBNT 27.10.26.docx
-```
-
----
-
-## 📦 Stack
-
-| Thư viện        | Phiên bản | Vai trò                           |
-|-----------------|-----------|-----------------------------------|
-| Next.js         | 14.1      | Framework full-stack App Router   |
-| TypeScript      | 5.x       | Type safety toàn bộ               |
-| Prisma          | 5.10      | ORM + SQLite/PostgreSQL           |
-| `docx`          | 8.5       | Xuất file .docx chuẩn Word        |
-| `xlsx`          | 0.18      | Đọc file Excel dữ liệu Sale       |
-| Tailwind CSS    | 3.4       | Styling                           |
-| Lucide React    | 0.330     | Icons                             |

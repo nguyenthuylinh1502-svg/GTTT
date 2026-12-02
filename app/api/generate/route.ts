@@ -1,30 +1,16 @@
-// app/api/generate/route.ts
-import { NextRequest, NextResponse } from 'next/server'
-import { generateDocument } from '@/lib/engines/generateOrchestrator'
+import { NextResponse } from 'next/server'
+import { handle, HttpError, requireUser } from '@/lib/auth'
+import { generateDocument, previewData, readParams } from '@/lib/docs/generate'
 
-export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json()
-    const { saleBatchId, documentType, documentDate, bbntRef, createdBy } = body
-
-    if (!saleBatchId || !documentType || !documentDate) {
-      return NextResponse.json({ error: 'Thiếu tham số bắt buộc' }, { status: 400 })
-    }
-
-    const result = await generateDocument({
-      saleBatchId: Number(saleBatchId),
-      documentType,
-      documentDate: new Date(documentDate),
-      bbntRef,
-      createdBy,
-    })
-
-    if (!result.success) {
-      return NextResponse.json({ error: result.error }, { status: 422 })
-    }
-
-    return NextResponse.json(result)
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 })
-  }
-}
+// Nhận dữ liệu người dùng đã xem / sửa ở bước xem trước → sinh file .docx, lưu bất biến.
+export const POST = handle(async (req: Request) => {
+  const me = await requireUser('SINH_MAU', 'edit')
+  const b = await req.json()
+  const p = readParams(b)
+  // Không có dữ liệu sửa tay → tính lại từ DB
+  const data = b.data && typeof b.data === 'object' ? b.data : (await previewData(p)).data
+  const doc = await generateDocument(p, data, me.fullName ? `${me.fullName} (${me.phone})` : me.phone).catch(e => {
+    throw new HttpError(400, e.message)
+  })
+  return NextResponse.json({ id: doc.id, fileName: doc.fileName, folderPath: doc.folderPath })
+})

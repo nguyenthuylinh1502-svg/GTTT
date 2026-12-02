@@ -1,38 +1,23 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { handle, HttpError, requireUser } from '@/lib/auth'
+import { hospitalData } from '@/lib/fields'
 
-export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url)
-  const provinceId = searchParams.get('provinceId')
-  const yearId     = searchParams.get('yearId')
+export const dynamic = 'force-dynamic'
 
-  try {
-    const hospitals = await prisma.hospital.findMany({
-      where: {
-        ...(provinceId ? { provinceId: Number(provinceId) } : {}),
-        ...(yearId ? { province: { yearId: Number(yearId) } } : {}),
-      },
-      include: {
-        province:      { include: { year: true } },
-        tenderPackages: {
-          include: { _count: { select: { contracts: true } } },
-        },
-        _count: { select: { saleBatches: true, snapshots: true } },
-      },
-      orderBy: { name: 'asc' },
-    })
-    return NextResponse.json(hospitals)
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 })
-  }
-}
+export const GET = handle(async () => {
+  await requireUser()
+  const list = await prisma.hospital.findMany({
+    orderBy: { name: 'asc' },
+    include: { _count: { select: { contracts: true, invoices: true, documents: true } } },
+  })
+  return NextResponse.json(list)
+})
 
-export async function POST(req: NextRequest) {
-  try {
-    const body     = await req.json()
-    const hospital = await prisma.hospital.create({ data: body })
-    return NextResponse.json(hospital, { status: 201 })
-  } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 400 })
-  }
-}
+export const POST = handle(async (req: Request) => {
+  await requireUser('KHACH_HANG', 'edit')
+  const d = hospitalData(await req.json())
+  if (!d.name || !d.shortName) throw new HttpError(400, 'Cần nhập Tên và Tên viết tắt (không dấu, dùng đặt tên thư mục)')
+  const h = await prisma.hospital.create({ data: { ...d, name: d.name, shortName: d.shortName, bbntMode: d.bbntMode ?? 'DAY' } })
+  return NextResponse.json(h, { status: 201 })
+})

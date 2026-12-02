@@ -1,239 +1,251 @@
 // prisma/schema.prisma
+// Nghiệp vụ:
+//   Khách hàng (Bệnh viện) ─┬─ Hợp đồng ─┬─ Phụ lục danh mục hàng hóa (1)   → bảng giá, ĐVT
+//                           │            └─ Phụ lục sửa đổi (0..n)          → đổi giá trị / thông tin bên mua
+//                           ├─ Hóa đơn (từ file Sale) → Dòng hàng (số lượng)
+//                           ├─ Tiền về (dùng cho lũy kế theo thanh toán)
+//                           ├─ Quy tắc lũy kế (từ File Note, theo viện / theo danh mục)
+//                           └─ Mẫu riêng (.docx có thẻ) + File đã sinh (bất biến)
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"   // Đổi sang "postgresql" khi deploy production
+  provider = "sqlite" // Đổi sang "postgresql" khi deploy production
   url      = env("DATABASE_URL")
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// TẦNG 1: Phân cấp địa lý & tổ chức
-// ═══════════════════════════════════════════════════════════════════
-
-model Year {
-  id        Int        @id @default(autoincrement())
-  year      Int        @unique            // 2024, 2025, 2026...
-  provinces Province[]
-  createdAt DateTime   @default(now())
+// ─── Tài khoản & phân quyền ────────────────────────────────────────────────
+model User {
+  id           Int      @id @default(autoincrement())
+  phone        String   @unique // Tên đăng nhập = số điện thoại
+  passwordHash String
+  fullName     String?
+  isAdmin      Boolean  @default(false)
+  // JSON: { "HOP_DONG": "edit", "SALE": "view", ... }  — xem lib/permissions.ts
+  permissions  String   @default("{}")
+  isActive     Boolean  @default(true)
+  // true khi mật khẩu vẫn là mật khẩu mặc định (= số điện thoại)
+  mustChangePw Boolean  @default(true)
+  pwChangedAt  DateTime @default(now()) // phiên ký trước thời điểm này bị vô hiệu
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
-model Province {
-  id        Int        @id @default(autoincrement())
-  yearId    Int
-  name      String                        // "Hà Nội", "TP.HCM"...
-  code      String?                       // "HN", "HCM"
-  year      Year       @relation(fields: [yearId], references: [id])
-  hospitals Hospital[]
-  createdAt DateTime   @default(now())
-
-  @@unique([yearId, name])
+// ─── Bên bán (công ty mình) — dùng chung cho mọi hợp đồng ───────────────────
+model Company {
+  id             Int     @id @default(1)
+  name           String
+  taxCode        String?
+  address        String?
+  phone          String?
+  email          String?
+  bankAccount    String? // "112641505555 tại Ngân hàng TMCP Công thương ..."
+  representative String? // "Lê Nam Thắng"
+  repTitle       String? // "Ông" | "Bà"
+  position       String? // "Chủ tịch Hội đồng quản trị"
+  positionShort  String? // "Chủ tịch HĐQT" — in ở khối chữ ký
 }
 
+// ─── Khách hàng ────────────────────────────────────────────────────────────
 model Hospital {
-  id              Int             @id @default(autoincrement())
-  provinceId      Int
-  name            String          // "BV Bạch Mai", "BV Chợ Rẫy"
-  shortName       String?         // "BM", "CR" — dùng đặt tên thư mục
-  address         String?
-  taxCode         String?
-  representative  String?         // Người đại diện bên mua
-  position        String?         // Chức vụ người đại diện bên mua
-  bankAccount     String?
-  bankName        String?
-  province        Province        @relation(fields: [provinceId], references: [id])
-  tenderPackages  TenderPackage[]
-  noteRules       NoteRule[]
-  saleBatches     SaleBatch[]
-  snapshots       GeneratedDocumentSnapshot[]
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
+  id             Int        @id @default(autoincrement())
+  name           String // "Bệnh viện Ba Bể"
+  shortName      String     @unique // "BaBe" — dùng đặt tên thư mục
+  province       String?
+  budgetCode     String? // Mã đơn vị sử dụng ngân sách (Mục 2 mẫu 08A)
+  sourceCode     String? // Mã nguồn
+  ctmtqgCode     String? // Mã CTMTQG, Dự án ODA
+  taxCode        String?
+  address        String?
+  bankAccount    String? // "3716.2.1017236.00000, Tại: KBNN khu vực VII - ..."
+  representative String?
+  repTitle       String? // "Ông" | "Bà"
+  position       String?
+  bbntMode       String     @default("DAY") // DAY = BBNT theo ngày hóa đơn | MONTH = BBNT gộp theo tháng
+  contracts      Contract[]
+  invoices       Invoice[]
+  payments       Payment[]
+  noteRules      NoteRule[]
+  templates      DocTemplate[]
+  documents      GeneratedDocument[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// TẦNG 2: Gói thầu / Danh mục — liên kết HĐ
-// ═══════════════════════════════════════════════════════════════════
-
-model TenderPackage {
-  id              Int        @id @default(autoincrement())
-  hospitalId      Int
-  packageCode     String                  // "GÓI 01", "DANH MỤC A"
-  packageName     String
-  category        String?                 // Nhóm: thuốc, vật tư, hóa chất...
-  hospital        Hospital   @relation(fields: [hospitalId], references: [id])
-  contracts       Contract[]
-  noteRules       NoteRule[]
-  saleBatches     SaleBatch[]
-  createdAt       DateTime   @default(now())
-
-  @@unique([hospitalId, packageCode])
-}
-
-// ═══════════════════════════════════════════════════════════════════
-// TẦNG 3: Hợp đồng & Phụ lục — Kho lưu trữ gốc BỀN VỮNG
-// ═══════════════════════════════════════════════════════════════════
-
+// ─── Hợp đồng (tải lên từ PDF/Word, hệ thống tự đọc) ─────────────────────────
 model Contract {
-  id                  Int        @id @default(autoincrement())
-  tenderPackageId     Int
-  contractNumber      String                        // "HĐ-01/2024/BM"
-  signingDate         DateTime
-  effectiveDate       DateTime?
-  expiryDate          DateTime?
-  totalValue          Float                         // Giá trị hợp đồng
-  sellerName          String                        // Bên bán (tên công ty mình)
-  sellerTaxCode       String?
-  sellerAddress       String?
-  sellerRepresentative String?
-  sellerPosition      String?
-  sellerBankAccount   String?
-  sellerBankName      String?
-  buyerName           String                        // Bên mua (tên bệnh viện)
-  buyerTaxCode        String?
-  buyerAddress        String?
-  buyerRepresentative String?
-  buyerPosition       String?
-  buyerBankAccount    String?
-  buyerBankName       String?
-  notes               String?
-  // File gốc lưu vết — bền vững
-  originalFileUrl     String?
-  originalFileKey     String?                       // S3/storage key
-  tenderPackage       TenderPackage @relation(fields: [tenderPackageId], references: [id])
-  appendices          Appendix[]
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+  id             Int        @id @default(autoincrement())
+  hospitalId     Int
+  contractNumber String
+  signingDate    DateTime
+  totalValue     Float // Giá trị hợp đồng đã ký
+  category       String? // Danh mục: thuốc, vật tư, hóa chất... (để áp quy tắc lũy kế theo danh mục)
+  contractKind   String     @default("Hợp đồng kinh tế")
+  // Thông tin bên mua tại thời điểm ký (PL sửa đổi có thể ghi đè)
+  buyerName      String?
+  buyerTaxCode   String?
+  buyerAddress   String?
+  buyerBank      String?
+  buyerRep       String?
+  buyerRepTitle  String?
+  buyerPosition  String?
+  isActive       Boolean    @default(true)
+  fileName       String? // File gốc (pdf/docx) đã tải lên
+  fileKey        String?
+  extractedText  String? // Văn bản đọc được từ file — để tra lại
+  hospital       Hospital   @relation(fields: [hospitalId], references: [id])
+  appendices     Appendix[]
+  items          CatalogItem[]
+  invoices       Invoice[]
+  payments       Payment[]
+  noteRules      NoteRule[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
 
-  @@unique([tenderPackageId, contractNumber])
+  @@unique([hospitalId, contractNumber])
 }
 
 model Appendix {
-  id                  Int       @id @default(autoincrement())
-  contractId          Int
-  appendixNumber      String                        // "PL01/HĐ-01/2024"
-  signingDate         DateTime
-  valueChanged        Boolean   @default(false)     // Có thay đổi giá trị không?
-  adjustedValue       Float?                        // Giá trị sau điều chỉnh
-  // Thông tin cập nhật (ghi đè từ HĐ gốc nếu có thay đổi)
-  buyerAddressNew     String?
-  buyerBankAccountNew String?
-  buyerBankNameNew    String?
-  buyerRepNew         String?
-  buyerRepPositionNew String?
-  contentSummary      String?                       // Tóm tắt nội dung PL
-  originalFileUrl     String?
-  originalFileKey     String?
-  contract            Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  createdAt           DateTime  @default(now())
-  updatedAt           DateTime  @updatedAt
+  id             Int       @id @default(autoincrement())
+  contractId     Int
+  kind           String    @default("AMENDMENT") // CATALOG = PL danh mục hàng hóa | AMENDMENT = PL sửa đổi
+  appendixNumber String
+  signingDate    DateTime
+  newValue       Float? // Giá trị HĐ sau phụ lục (null = không đổi)
+  // Ghi đè thông tin bên mua (null = giữ nguyên)
+  buyerAddress   String?
+  buyerBank      String?
+  buyerRep       String?
+  buyerRepTitle  String?
+  buyerPosition  String?
+  summary        String?
+  fileName       String?
+  fileKey        String?
+  extractedText  String?
+  contract       Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  items          CatalogItem[]
+  createdAt      DateTime  @default(now())
 
   @@unique([contractId, appendixNumber])
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// TẦNG 4: Quy tắc nghiệp vụ từ File Note
-// ═══════════════════════════════════════════════════════════════════
+// Danh mục hàng hóa trúng thầu (từ phụ lục) — nguồn của ĐVT, đơn giá, quy cách
+model CatalogItem {
+  id            Int       @id @default(autoincrement())
+  contractId    Int
+  appendixId    Int?
+  itemCode      String?
+  itemName      String
+  activeIngr    String? // Hoạt chất / thông số
+  specification String? // Quy cách, nồng độ
+  unit          String?
+  unitPrice     Float
+  quantity      Float? // SL trúng thầu
+  contract      Contract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  appendix      Appendix? @relation(fields: [appendixId], references: [id], onDelete: SetNull)
+  invoiceLines  InvoiceLine[]
 
+  @@index([contractId, itemCode])
+}
+
+// ─── Dữ liệu Sale ─────────────────────────────────────────────────────────
+model SaleUpload {
+  id         Int       @id @default(autoincrement())
+  fileName   String
+  fileKey    String?
+  fileDeleted Boolean  @default(false) // Xóa file gốc → hóa đơn & file đã sinh vẫn giữ
+  uploadedBy String?
+  invoices   Invoice[]
+  createdAt  DateTime  @default(now())
+}
+
+model Invoice {
+  id            Int           @id @default(autoincrement())
+  hospitalId    Int
+  contractId    Int?
+  uploadId      Int?
+  invoiceNumber String
+  invoiceDate   DateTime
+  totalAmount   Float // Thành tiền (đã gồm VAT) — = Mục 5 & Mục 8 mẫu 08A
+  hospital      Hospital      @relation(fields: [hospitalId], references: [id])
+  contract      Contract?     @relation(fields: [contractId], references: [id])
+  upload        SaleUpload?   @relation(fields: [uploadId], references: [id], onDelete: SetNull)
+  lines         InvoiceLine[]
+  createdAt     DateTime      @default(now())
+
+  @@unique([hospitalId, invoiceNumber])
+  @@index([contractId, invoiceDate])
+}
+
+model InvoiceLine {
+  id            Int          @id @default(autoincrement())
+  invoiceId     Int
+  catalogItemId Int?
+  itemCode      String?
+  itemName      String
+  unit          String?
+  quantity      Float // Lấy từ Sale
+  unitPrice     Float
+  amount        Float
+  invoice       Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  catalogItem   CatalogItem? @relation(fields: [catalogItemId], references: [id], onDelete: SetNull)
+}
+
+// Tiền về tài khoản — dùng khi viện tính lũy kế theo thanh toán
+model Payment {
+  id          Int       @id @default(autoincrement())
+  hospitalId  Int
+  contractId  Int?
+  paidDate    DateTime
+  amount      Float
+  note        String?
+  hospital    Hospital  @relation(fields: [hospitalId], references: [id])
+  contract    Contract? @relation(fields: [contractId], references: [id])
+  createdAt   DateTime  @default(now())
+}
+
+// ─── Quy tắc từ File Note ─────────────────────────────────────────────────
 model NoteRule {
-  id              Int           @id @default(autoincrement())
-  hospitalId      Int?                               // null = quy tắc chung
-  tenderPackageId Int?                               // null = áp dụng mọi gói
-  ruleType        String                             // CUMULATIVE_MODE | SECTION_FORMAT | PAGE_BREAK | CUSTOM
-  // CUMULATIVE_MODE values:
-  //   PREVIOUS_ONLY | INCLUDE_CURRENT | BY_PAYMENT_RECEIVED
-  ruleValue       String                             // JSON hoặc string giá trị
-  description     String?
-  priority        Int           @default(0)          // Độ ưu tiên — số cao hơn = ưu tiên hơn
-  isActive        Boolean       @default(true)
-  sourceFileUrl   String?                            // File Note gốc
-  hospital        Hospital?     @relation(fields: [hospitalId], references: [id])
-  tenderPackage   TenderPackage? @relation(fields: [tenderPackageId], references: [id])
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id          Int       @id @default(autoincrement())
+  hospitalId  Int? // null = quy tắc chung
+  contractId  Int? // null = mọi hợp đồng của viện
+  category    String? // null = mọi danh mục
+  // PREVIOUS_ONLY | INCLUDE_CURRENT | BY_PAYMENT_RECEIVED | NONE
+  cumulativeMode String
+  description String?
+  isActive    Boolean   @default(true)
+  hospital    Hospital? @relation(fields: [hospitalId], references: [id])
+  contract    Contract? @relation(fields: [contractId], references: [id])
+  createdAt   DateTime  @default(now())
 }
 
-// ═══════════════════════════════════════════════════════════════════
-// TẦNG 5: Dữ liệu Sale — Tạm thời, có thể xóa
-// ═══════════════════════════════════════════════════════════════════
-
-model SaleBatch {
-  id              Int        @id @default(autoincrement())
-  hospitalId      Int
-  tenderPackageId Int?
-  batchMonth      Int                               // 1-12
-  batchYear       Int                               // 2024, 2025
-  batchDate       DateTime?                         // Nếu tính theo ngày
-  invoiceNumber   String?                           // Số hóa đơn
-  invoiceDate     DateTime?
-  totalAmount     Float?
-  status          String     @default("PENDING")    // PENDING | PROCESSED | ARCHIVED
-  uploadedFileUrl String?
-  uploadedFileKey String?
-  // XÓA FILE GỐC không làm mất snapshot đã tạo
-  // Khi set isDeleted=true: SaleItem vẫn giữ, nhưng không dùng cho tính toán mới
-  isFileDeleted   Boolean    @default(false)
-  deletedAt       DateTime?
-  hospital        Hospital   @relation(fields: [hospitalId], references: [id])
-  tenderPackage   TenderPackage? @relation(fields: [tenderPackageId], references: [id])
-  items           SaleItem[]
-  snapshots       GeneratedDocumentSnapshot[]
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-
-  @@index([hospitalId, batchYear, batchMonth])
+// ─── Mẫu riêng từng viện (.docx có thẻ {…}) ─────────────────────────────────
+model DocTemplate {
+  id         Int       @id @default(autoincrement())
+  hospitalId Int? // null = mẫu chung cho mọi viện
+  docType    String // MAU_08A | BBNT
+  name       String
+  fileKey    String
+  isActive   Boolean   @default(true)
+  hospital   Hospital? @relation(fields: [hospitalId], references: [id])
+  createdAt  DateTime  @default(now())
 }
 
-model SaleItem {
-  id              Int       @id @default(autoincrement())
-  saleBatchId     Int
-  itemCode        String?                           // Mã danh mục
-  itemName        String                            // Tên hàng hóa
-  specification   String?                           // Quy cách, đặc tính kỹ thuật
-  unit            String?                           // Đơn vị tính
-  quantity        Float                             // Số lượng (từ Sale)
-  unitPrice       Float                             // Đơn giá (từ PL/báo giá)
-  amount          Float                             // Thành tiền
-  vatRate         Float?    @default(0)             // % VAT
-  vatAmount       Float?
-  totalWithVat    Float?
-  catalogRef      String?                           // Tham chiếu sang danh mục PL/báo giá
-  pageGroup       Int?      @default(1)             // Thuộc bảng trang nào (1-4)
-  batch           SaleBatch @relation(fields: [saleBatchId], references: [id], onDelete: Cascade)
-  createdAt       DateTime  @default(now())
-}
+// ─── File đã sinh — bất biến, độc lập với dữ liệu Sale ──────────────────────
+model GeneratedDocument {
+  id           Int      @id @default(autoincrement())
+  hospitalId   Int
+  docType      String // MAU_08A | BBNT
+  period       String // "2026-03" (tháng) hoặc "2026-03-13" (ngày)
+  fileName     String
+  folderPath   String
+  fileKey      String
+  dataJson     String // Toàn bộ dữ liệu đã điền — để tra lại / sinh lại
+  templateId   Int?
+  createdBy    String?
+  hospital     Hospital @relation(fields: [hospitalId], references: [id])
+  createdAt    DateTime @default(now())
 
-// ═══════════════════════════════════════════════════════════════════
-// TẦNG 6: Snapshot kết quả — VĨNH VIỄN, độc lập với SaleBatch
-// ═══════════════════════════════════════════════════════════════════
-
-model GeneratedDocumentSnapshot {
-  id               Int       @id @default(autoincrement())
-  hospitalId       Int
-  saleBatchId      Int?                              // Tham chiếu gốc (nullable vì SaleBatch có thể bị xóa)
-  documentType     String                            // MAU_08A | BBNT | BBBG
-  documentMonth    Int?                              // Tháng (1-12)
-  documentYear     Int?
-  documentDate     DateTime?                         // Ngày cụ thể nếu theo ngày
-  // Tên file chuẩn hóa: "08a T3.26.docx", "BBBG 13.3.26.docx"
-  fileName         String
-  // Đường dẫn thư mục ảo: "BachMai/BBNT/2026"
-  folderPath       String
-  // Toàn bộ dữ liệu đầu vào tại thời điểm tạo — JSON snapshot
-  inputDataJson    String                            // JSON.stringify(inputData)
-  // File kết quả — lưu trữ bền vững
-  outputFileUrl    String?                           // URL download
-  outputFileKey    String?                           // Storage key
-  outputHtml       String?                           // HTML cache để xem trước
-  // Metadata
-  contractSnapshot String?                           // JSON: thông tin HĐ tại thời điểm tạo
-  appendixSnapshot String?                           // JSON: thông tin PL tại thời điểm tạo
-  ruleSnapshot     String?                           // JSON: quy tắc đã áp dụng
-  createdBy        String?
-  hospital         Hospital  @relation(fields: [hospitalId], references: [id])
-  saleBatch        SaleBatch? @relation(fields: [saleBatchId], references: [id], onDelete: SetNull)
-  createdAt        DateTime  @default(now())
-
-  @@index([hospitalId, documentYear, documentMonth])
-  @@index([folderPath])
+  @@index([hospitalId, docType, period])
 }
