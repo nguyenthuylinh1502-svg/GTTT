@@ -70,6 +70,15 @@ function categoryOf(pkg?: string) {
   return undefined
 }
 
+/** Tỉnh từ địa chỉ: "..., tỉnh Thái Nguyên" → "Thái Nguyên"; "...- Thị xã Thái Hoà- Nghệ An" → "Nghệ An" */
+export function provinceOf(address?: string | null): string | undefined {
+  if (!address) return undefined
+  const m = address.match(/(?:tỉnh|thành\s*phố|TP\.?)\s+([^,;-]+?)\s*(?:,\s*Việt\s*Nam)?\s*$/iu)
+  if (m) return m[1].trim()
+  const last = address.split(/[,;]|\s[-–]\s?|-(?=\s*\p{Lu})/u).map(x => x.trim()).filter(Boolean).filter(x => !/^Việt\s*Nam$/i.test(x)).pop()
+  return last && last.length <= 30 ? last.replace(/^(tỉnh|thành\s*phố|TP\.?)\s+/i, '') : undefined
+}
+
 /** Tên viết IN HOA → tìm cách viết thường của chính tên đó trong văn bản; không có thì viết hoa chữ đầu mỗi từ. */
 export function properName(name: string, text = ''): string {
   if (name !== name.toLocaleUpperCase('vi')) return name
@@ -89,7 +98,7 @@ async function findOrCreateHospital(p: ParsedDoc, hint?: number | null, text = '
     h = (await prisma.hospital.findMany()).find(x => normalizeName(x.name) === key) ?? null
   }
   if (!h && hint) h = await prisma.hospital.findUnique({ where: { id: hint } })
-  const province = b.address?.match(/(?:tỉnh|thành\s*phố|TP\.?)\s+([^,]+)$/i)?.[1]?.trim()
+  const province = provinceOf(b.address)
   const info = {
     name: b.name,
     taxCode: b.taxCode,
@@ -283,7 +292,7 @@ export async function importDocuments(files: InFile[], opts: Opts): Promise<Impo
           kind: p.kind,
           status: 'ok',
           message: r.template
-            ? `Đây là file ${what} → đã lưu làm ${what} riêng cho ${r.hospital?.name ?? 'mọi viện'} (tự nhận ${r.report.length} chỗ dữ liệu). Lần sau sinh file sẽ theo đúng bố cục này.`
+            ? `Đây là file ${what} → đã lưu làm ${what} riêng cho ${r.hospital?.name ?? 'mọi viện'} (tự nhận ${r.report.length} chỗ dữ liệu). Lần sau sinh file sẽ theo đúng bố cục này.${r.note ? ' ' + r.note : ''}`
             : `Đây là file ${what}. ${r.note}`,
           warnings,
           hospitalId: r.hospital?.id,

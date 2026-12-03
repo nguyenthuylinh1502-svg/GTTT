@@ -131,6 +131,39 @@ export async function resolveCumulativeMode(hospitalId: number, contractId: numb
   }
 }
 
+/** Lũy kế Mục 6 của 1 hợp đồng tại kỳ [from, to].
+ *  Lũy kế đầu kỳ (nhập tay) luôn được cộng (trừ khi "Không lũy kế").
+ *  PREVIOUS_ONLY = đầu kỳ + hóa đơn trước kỳ; INCLUDE_CURRENT = + cả kỳ này; BY_PAYMENT_RECEIVED = đầu kỳ + tiền đã về đến hết kỳ. */
+export async function computeCumulative(
+  contract: { id: number; hospitalId: number; category: string | null; openingCumulative: number | null; cumulativeBaseDate?: Date | null },
+  from: Date,
+  to: Date,
+  current?: number,
+) {
+  const { mode, rule } = await resolveCumulativeMode(contract.hospitalId, contract.id, contract.category)
+  // Mốc: lũy kế đã gồm mọi hóa đơn/tiền về đến hết ngày base → chỉ cộng tiếp phần phát sinh SAU mốc
+  const base = contract.cumulativeBaseDate ?? null
+  const after = base ? { gt: base } : {}
+  const sumInv = async (w: object) => (await prisma.invoice.aggregate({ _sum: { totalAmount: true }, where: { contractId: contract.id, ...w } }))._sum.totalAmount ?? 0
+  const [prevAfterBase, cur, paid, backInRange] = await Promise.all([
+    sumInv({ invoiceDate: { ...after, lt: from } }),
+    current == null ? sumInv({ invoiceDate: { gte: from, lte: to } }) : Promise.resolve(current),
+    prisma.payment.aggregate({ _sum: { amount: true }, where: { hospitalId: contract.hospitalId, OR: [{ contractId: contract.id }, { contractId: null }], paidDate: { ...after, lte: to } } }),
+    // Làm lại 1 tháng CŨ hơn mốc: lùi mốc lại bằng cách trừ các hóa đơn từ đầu tháng đó đến mốc
+    base && from <= base ? sumInv({ invoiceDate: { gte: from, lte: base } }) : Promise.resolve(0),
+  ])
+  const opening = (contract.openingCumulative ?? 0) - backInRange
+  const prevInvoices = prevAfterBase
+  const currentInvoices = cur
+  const paidTotal = paid._sum.amount ?? 0
+  const cumulative =
+    mode === 'PREVIOUS_ONLY' ? opening + prevInvoices
+    : mode === 'INCLUDE_CURRENT' ? opening + prevInvoices + currentInvoices
+    : mode === 'BY_PAYMENT_RECEIVED' ? opening + paidTotal
+    : 0
+  return { mode, rule, opening, base, prevInvoices, currentInvoices, paidTotal, cumulative }
+}
+
 // ─── MẪU 08A (theo tháng) ────────────────────────────────────────────────────
 
 export async function build08AData(opts: { contractId: number; month: string; invoiceIds?: number[] }) {
@@ -148,29 +181,15 @@ export async function build08AData(opts: { contractId: number; month: string; in
   if (!invoices.length) warnings.push(`Không có hóa đơn nào của hợp đồng này trong tháng ${monthLabel(opts.month)}.`)
   const current = invoices.reduce((s, i) => s + i.totalAmount, 0)
 
-  // Mục 6 — lũy kế
-  const { mode, rule } = await resolveCumulativeMode(hospital.id, contract.id, contract.category)
-  const prev = await prisma.invoice.aggregate({
-    _sum: { totalAmount: true },
-    where: { contractId: contract.id, invoiceDate: { lt: from } },
-  })
-  const opening = contract.openingCumulative ?? 0
-  const prevTotal = (prev._sum.totalAmount ?? 0) + opening
-  if (!prev._sum.totalAmount && !opening && contract.signingDate && contract.signingDate < new Date(from.getFullYear(), from.getMonth() - 1, 1))
+  // Mục 6 — lũy kế (dùng chung với trang Lũy kế)
+  const cum = await computeCumulative(contract, from, to, current)
+  const { mode, rule } = cum
+  const cumulative = cum.cumulative
+  if (!cum.prevInvoices && !cum.opening && mode !== 'NONE' && contract.signingDate && contract.signingDate < new Date(from.getFullYear(), from.getMonth() - 1, 1))
     warnings.push(
       `Lũy kế Mục 6 đang = 0: app chưa có hóa đơn nào của HĐ này trước tháng ${monthLabel(opts.month)} (HĐ ký ${fmtDate(contract.signingDate)}). ` +
-        'Nếu đã bán trước đó: tải file Sale từ đầu hợp đồng, hoặc nhập "Lũy kế trước khi dùng app" ở trang hợp đồng.',
+        'Nếu đã bán trước đó: tải file Sale từ đầu hợp đồng, hoặc nhập "Lũy kế đầu kỳ" ở mục Lũy kế / trang hợp đồng.',
     )
-  let cumulative = 0
-  if (mode === 'PREVIOUS_ONLY') cumulative = prevTotal
-  else if (mode === 'INCLUDE_CURRENT') cumulative = prevTotal + current
-  else if (mode === 'BY_PAYMENT_RECEIVED') {
-    const paid = await prisma.payment.aggregate({
-      _sum: { amount: true },
-      where: { hospitalId: hospital.id, OR: [{ contractId: contract.id }, { contractId: null }], paidDate: { lte: to } },
-    })
-    cumulative = paid._sum.amount ?? 0
-  }
 
   // Mục 5 — căn cứ BBNT theo ngày hoặc theo tháng (cài đặt của từng viện)
   const days = [...new Set(invoices.map(i => fmtDate(i.invoiceDate)))]

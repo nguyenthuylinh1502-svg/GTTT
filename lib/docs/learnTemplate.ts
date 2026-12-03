@@ -10,6 +10,7 @@ import { renderDocx, validateTemplate } from './render'
 import { ensureDocx, isWordLike, sniff } from './convert'
 import { extractFile } from '@/lib/parse/extract'
 import { parseDocument } from '@/lib/parse/docParser'
+import { learnCumulativeFromSample } from './sampleCumulative'
 
 const HAS_TAG = /\{[#/^]?\s*[A-Za-z_][\w.]*\s*\}/
 
@@ -31,13 +32,14 @@ async function learnFromOther(input: Buffer, fileName: string, opts: { docType?:
     put('taxCode', p.buyer.taxCode); put('address', p.buyer.address); put('bankAccount', p.buyer.bank); put('budgetCode', p.buyer.budgetCode)
     if (Object.keys(d).length) await prisma.hospital.update({ where: { id: hospital.id }, data: d })
   }
+  const cum = docType === 'MAU_08A' ? await learnCumulativeFromSample(text, fileName, hospital?.id) : ''
   return {
     template: null,
     docType,
     hospital: hospital ? { id: hospital.id, name: hospital.name } : null,
     createdHospital: false,
     report: [] as { tag: string; text: string }[],
-    note: `File ${/pdf/i.test(ex.kind) ? 'PDF' : 'Excel'} không giữ được bố cục Word nên ${hospital ? hospital.name : 'các viện'} sẽ dùng mẫu chuẩn của hệ thống (đã đúng lề, trang ký riêng). Muốn đúng y bố cục riêng: tải lên bản Word của file này.`,
+    note: `File ${/pdf/i.test(ex.kind) ? 'PDF' : 'Excel'} không giữ được bố cục Word nên ${hospital ? hospital.name : 'các viện'} sẽ dùng mẫu chuẩn của hệ thống (đã đúng lề, trang ký riêng). Muốn đúng y bố cục riêng: tải lên bản Word của file này.` + (cum ? ' ' + cum : ''),
   }
 }
 
@@ -109,5 +111,6 @@ export async function learnTemplate(input: Buffer, fileName: string, opts: { doc
   const saved = await saveFileUnique(dir, report.length ? `${base} - mau tu tao.docx` : fileName, out)
   await prisma.docTemplate.updateMany({ where: { hospitalId: hospital?.id ?? null, docType, isActive: true }, data: { isActive: false } })
   const t = await prisma.docTemplate.create({ data: { hospitalId: hospital?.id ?? null, docType, name: `${base}${report.length ? ' (tự tạo từ file mẫu)' : ''}`, fileKey: saved.key } })
-  return { template: t, note: '', docType, hospital: hospital ? { id: hospital.id, name: hospital.name } : null, createdHospital, report }
+  const note = docType === 'MAU_08A' ? await learnCumulativeFromSample(text, fileName, hospital?.id) : ''
+  return { template: t, note, docType, hospital: hospital ? { id: hospital.id, name: hospital.name } : null, createdHospital, report }
 }

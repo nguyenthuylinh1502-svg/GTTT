@@ -83,7 +83,9 @@ model Contract {
   category       String? // Danh mục: thuốc, vật tư, hóa chất... (để áp quy tắc lũy kế theo danh mục)
   contractKind   String     @default("Hợp đồng kinh tế")
   packageName    String? // "Gói thầu thuốc generic"
-  openingCumulative Float? // Lũy kế đã thanh toán (hoặc đã xuất HĐ) TRƯỚC khi đưa dữ liệu Sale vào app — cộng vào Mục 6 mẫu 08A
+  openingCumulative Float? // Mốc lũy kế (đã gồm mọi hóa đơn đến hết ngày cumulativeBaseDate) — cộng vào Mục 6 mẫu 08A
+  cumulativeBaseDate DateTime? // Mốc tính đến ngày nào; null = trước mọi hóa đơn trong app. Hóa đơn ≤ ngày này coi như đã nằm trong mốc
+  cumulativeNote    String? // Nguồn của mốc (VD: lấy từ file 08A tháng 10/2026)
   // Thông tin bên mua tại thời điểm ký (PL sửa đổi có thể ghi đè)
   buyerName      String?
   buyerTaxCode   String?

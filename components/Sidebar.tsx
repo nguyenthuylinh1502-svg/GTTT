@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Building2, FileText, FileStack, FolderOpen, Settings, TrendingUp, BookOpen, Users, LogOut, KeyRound, LayoutDashboard, Wand2 } from 'lucide-react'
+import { Building2, FileText, FileStack, FolderOpen, Settings, TrendingUp, BookOpen, Users, LogOut, KeyRound, LayoutDashboard, Wand2, Sigma } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { can, type ModuleKey, type SessionUser } from '@/lib/permissions'
 
@@ -10,6 +10,7 @@ const NAV: { href: string; icon: any; label: string; mod?: ModuleKey; admin?: bo
   { href: '/khach-hang', icon: Building2, label: 'Khách hàng', mod: 'KHACH_HANG' },
   { href: '/hop-dong', icon: FileText, label: 'Hợp đồng & Phụ lục', mod: 'HOP_DONG' },
   { href: '/sale', icon: TrendingUp, label: 'Dữ liệu Sale & Tiền về', mod: 'SALE' },
+  { href: '/luy-ke', icon: Sigma, label: 'Lũy kế', mod: 'SALE' },
   { href: '/sinh-mau', icon: Wand2, label: 'Sinh mẫu 08A / BBNT', mod: 'SINH_MAU' },
   { href: '/kho-file', icon: FolderOpen, label: 'Kho file đã sinh', mod: 'KHO_FILE' },
   { href: '/quy-tac', icon: BookOpen, label: 'Quy tắc & Mẫu riêng', mod: 'QUY_TAC' },

@@ -227,7 +227,7 @@ function TemplatesCard({ hospitals }: { hospitals: any[] }) {
         `Đã lưu mẫu ${r.docType === 'MAU_08A' ? '08A' : 'BBNT'} cho ${r.hospital ? r.hospital.name : 'mọi viện'}` +
           (r.createdHospital ? ' (đã tự tạo khách hàng từ khối Bên A của file)' : '') +
           (r.report.length ? ` — tự chuyển ${r.report.length} chỗ thành dữ liệu tự điền.` : '.') +
-          ' Từ giờ sinh file sẽ theo đúng bố cục này, nội dung lấy từ hợp đồng, phụ lục và Sale.',
+          ' Từ giờ sinh file sẽ theo đúng bố cục này, nội dung lấy từ hợp đồng, phụ lục và Sale.' + (r.note ? ' ' + r.note : ''),
       )
       reload()
     } catch (err: any) {

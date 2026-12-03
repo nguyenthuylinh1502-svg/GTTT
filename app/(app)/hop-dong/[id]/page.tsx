@@ -55,7 +55,7 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
     ['Số hợp đồng', c.contractNumber],
     ['Ngày ký', c.signingDate ? dmy(c.signingDate) : <span className="badge-amber">Chưa có — bấm Sửa để nhập</span>],
     ['Giá trị HĐ đã ký', `${money(c.totalValue)} đ`],
-    ['Lũy kế trước khi dùng app', c.openingCumulative ? `${money(c.openingCumulative)} đ (cộng vào Mục 6 mẫu 08A)` : <span className="text-slate-400">0 — bấm Sửa nếu đã bán/thanh toán trước khi đưa file Sale vào app</span>],
+    ['Mốc lũy kế', c.openingCumulative ? `${money(c.openingCumulative)} đ${c.cumulativeBaseDate ? ` tính đến ${dmy(c.cumulativeBaseDate)}` : ''}${c.cumulativeNote ? ` · ${c.cumulativeNote}` : ''} — tháng sau cộng tiếp (xem mục Lũy kế)` : <span className="text-slate-400">0 — đẩy file 08A đã làm để tự lấy, hoặc nhập ở mục Lũy kế</span>],
     ['Gói thầu', c.packageName],
     ['Loại (in ở câu Căn cứ)', c.contractKind],
     ['Danh mục (áp quy tắc lũy kế)', c.category],
@@ -94,7 +94,7 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
               <Field label="Ngày ký"><input type="date" className="input" value={edit.signingDate} onChange={set('signingDate')} /></Field>
               <Field label="Giá trị HĐ đã ký (đồng)"><input className="input" value={edit.totalValue} onChange={set('totalValue')} /></Field>
               <Field label="Gói thầu" className="col-span-2"><input className="input" value={edit.packageName} onChange={set('packageName')} /></Field>
-              <Field label="Lũy kế trước khi dùng app (đồng)" className="col-span-2" hint="Tổng tiền các đợt đã giao / đã thanh toán của HĐ này TRƯỚC các hóa đơn có trong app — cộng vào Mục 6 mẫu 08A"><input className="input" inputMode="numeric" value={edit.openingCumulative} onChange={set('openingCumulative')} /></Field>
+              <Field label="Mốc lũy kế (đồng)" className="col-span-2" hint="Tổng tiền các đợt đã giao / đã thanh toán của HĐ này TRƯỚC các hóa đơn có trong app — cộng vào Mục 6 mẫu 08A"><input className="input" inputMode="numeric" value={edit.openingCumulative} onChange={set('openingCumulative')} /></Field>
               <Field label="Loại (in ở câu Căn cứ)"><input className="input" value={edit.contractKind} onChange={set('contractKind')} /></Field>
               <Field label="Danh mục"><input className="input" value={edit.category} onChange={set('category')} /></Field>
               <Field label="Tên bên mua (theo HĐ)" className="col-span-2"><input className="input" value={edit.buyerName} onChange={set('buyerName')} /></Field>
