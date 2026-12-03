@@ -204,7 +204,8 @@ function RulesCard({ hospitals, rulesApi }: { hospitals: any[]; rulesApi: Return
 function TemplatesCard({ hospitals }: { hospitals: any[] }) {
   const { data: list, reload, loading } = useApi<any[]>('/api/templates', [])
   const [hospitalId, setHospitalId] = useState('')
-  const [docType, setDocType] = useState('MAU_08A')
+  const [docType, setDocType] = useState('')
+  const [report, setReport] = useState<any>(null)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   async function upload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -213,13 +214,21 @@ function TemplatesCard({ hospitals }: { hospitals: any[] }) {
     if (!file) return
     setError('')
     setMsg('')
+    setReport(null)
     const form = new FormData()
     form.append('file', file)
-    form.append('docType', docType)
+    if (docType) form.append('docType', docType)
     if (hospitalId) form.append('hospitalId', hospitalId)
     try {
-      await api('/api/templates', { form })
-      setMsg('Đã tải mẫu. Từ giờ sinh file cho viện này sẽ dùng mẫu mới.')
+      const r = await api<any>('/api/templates', { form })
+      setReport(r)
+      if (!r.template) { setMsg(`Đã nhận mẫu ${r.docType === 'MAU_08A' ? '08A' : 'BBNT'}. ${r.note}`); reload(); return }
+      setMsg(
+        `Đã lưu mẫu ${r.docType === 'MAU_08A' ? '08A' : 'BBNT'} cho ${r.hospital ? r.hospital.name : 'mọi viện'}` +
+          (r.createdHospital ? ' (đã tự tạo khách hàng từ khối Bên A của file)' : '') +
+          (r.report.length ? ` — tự chuyển ${r.report.length} chỗ thành dữ liệu tự điền.` : '.') +
+          ' Từ giờ sinh file sẽ theo đúng bố cục này, nội dung lấy từ hợp đồng, phụ lục và Sale.',
+      )
       reload()
     } catch (err: any) {
       setError(err.message)
@@ -229,27 +238,41 @@ function TemplatesCard({ hospitals }: { hospitals: any[] }) {
     <div className="card space-y-3">
       <CardHead title="Mẫu riêng từng viện (Word có thẻ)" onReload={reload} loading={loading} />
       <ol className="text-sm text-slate-600 list-decimal ml-5 space-y-1">
-        <li>Tải <b>mẫu gốc</b> về: <a className="text-blue-600 underline" href="/api/templates/builtin?type=MAU_08A">Mẫu gốc 08A</a> · <a className="text-blue-600 underline" href="/api/templates/builtin?type=BBNT">Mẫu gốc BBNT</a></li>
-        <li>Mở bằng Word, sửa câu chữ / bố cục theo mẫu của viện. Giữ nguyên các thẻ trong ngoặc nhọn như <code>{'{so_hop_dong}'}</code> (bảng thẻ ở dưới).</li>
-        <li>Tải lên ở đây, chọn đúng viện và loại mẫu. Lề luôn được ép về trái 1.18″, các lề khác 0.79″.</li>
+        <li>Tải lên <b>1 file 08A hoặc Biên bản nghiệm thu đã làm trước đây</b> của viện (Word .docx/.doc, Excel, PDF… đã điền đầy đủ) — không cần sửa gì. File Word sẽ được giữ đúng bố cục.</li>
+        <li>Hệ thống tự nhận loại mẫu và viện, tự tìm các chỗ là số HĐ, ngày, Bên A, Bên B, hóa đơn, bảng hàng, tổng tiền, bằng chữ… và thay bằng dữ liệu tự điền. Bố cục, câu chữ, định dạng giữ nguyên.</li>
+        <li>Lần sau sinh file cho viện đó: nội dung lấy từ hợp đồng + phụ lục + Sale, theo đúng bố cục file mẫu. Lề luôn là trái 1.18″, các lề khác 0.79″.</li>
       </ol>
       <div className="flex gap-3 items-end">
         <Field label="Áp dụng cho">
           <select className="input" value={hospitalId} onChange={e => setHospitalId(e.target.value)}>
-            <option value="">Mọi viện (mẫu chung)</option>
+            <option value="">Tự nhận theo file</option>
             {hospitals.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
           </select>
         </Field>
         <Field label="Loại mẫu">
           <select className="input" value={docType} onChange={e => setDocType(e.target.value)}>
+            <option value="">Tự nhận</option>
             <option value="MAU_08A">Mẫu 08A</option>
             <option value="BBNT">BBNT</option>
           </select>
         </Field>
-        <label className="btn-primary cursor-pointer"><Upload size={16} /> Tải mẫu .docx lên<input type="file" accept=".docx" className="hidden" onChange={upload} /></label>
+        <label className="btn-primary cursor-pointer"><Upload size={16} /> Tải file mẫu<input type="file" accept=".docx,.doc,.rtf,.odt,.xlsx,.xls,.pdf,.htm,.html" className="hidden" onChange={upload} /></label>
       </div>
       <Alert>{error}</Alert>
       {msg && <Alert kind="ok">{msg}</Alert>}
+      {report?.report?.length > 0 && (
+        <details className="text-sm border rounded-lg p-3" open>
+          <summary className="cursor-pointer font-medium">Các chỗ đã chuyển thành dữ liệu tự điền ({report.report.length})</summary>
+          <table className="w-full text-xs mt-2">
+            <tbody>
+              {report.report.map((x: any, i: number) => (
+                <tr key={i} className="border-t"><td className="py-1 pr-3 text-slate-600">{x.text}</td><td className="font-mono text-blue-700 whitespace-nowrap">→ {x.tag}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-xs text-slate-500 mt-2">Muốn xem mẫu đã tạo: bấm nút tải ⬇ ở dòng mẫu bên dưới.</p>
+        </details>
+      )}
       <table className="w-full text-sm">
         <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Viện</th><th>Loại</th><th>Tên mẫu</th><th>Đang dùng</th><th /></tr></thead>
         <tbody>

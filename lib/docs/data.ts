@@ -22,6 +22,17 @@ const monthLabel = (ym: string) => {
   return `${m}/${y}`
 }
 
+/** "41214 và 41215 ngày 27/10/2026; 41300 ngày 28/10/2026" — gộp hóa đơn cùng ngày */
+function invoiceRefs(invoices: { invoiceNumber: string; invoiceDate: Date }[]) {
+  const by = new Map<string, string[]>()
+  for (const i of invoices) {
+    const d = fmtDate(i.invoiceDate)
+    by.set(d, [...(by.get(d) ?? []), i.invoiceNumber])
+  }
+  const join = (a: string[]) => (a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' và ' + a[a.length - 1])
+  return [...by].map(([d, ns]) => `${join(ns)} ngày ${d}`).join('; ')
+}
+
 // ─── Thông tin chung: HĐ + phụ lục + hai bên ─────────────────────────────────
 
 async function contractContext(contractId: number, asOf: Date) {
@@ -165,6 +176,9 @@ export async function build08AData(opts: { contractId: number; month: string; in
   const data = {
     ...ctx.data,
     ky: `tháng ${monthLabel(opts.month)}`,
+    ngay_lap: fmtDate(invoices.at(-1)?.invoiceDate ?? monthRange(opts.month)[1]),
+    ngay_lap_dai: fmtDateLong(invoices.at(-1)?.invoiceDate ?? monthRange(opts.month)[1]),
+    hoa_don_can_cu: invoiceRefs(invoices),
     can_cu_bbnt: canCuBbnt,
     hoa_don: invoices.map((inv, i) => ({
       stt: String(i + 1),
@@ -244,7 +258,9 @@ export async function buildBBNTData(opts: { contractId: number; mode: 'DAY' | 'M
     ...ctx.data,
     ngay_bbnt: fmtDate(docDate),
     ngay_bbnt_chu: `ngày ${fmtDate(docDate)}`,
-    hoa_don_can_cu: invoices.map(i => `${i.invoiceNumber} ngày ${fmtDate(i.invoiceDate)}`).join('; '),
+    hoa_don_can_cu: invoiceRefs(invoices),
+    ngay_lap: fmtDate(docDate),
+    ngay_lap_dai: fmtDateLong(docDate),
     hang: [...rows.values()].map((r, i) => ({
       stt: String(i + 1),
       ma: r.ma,

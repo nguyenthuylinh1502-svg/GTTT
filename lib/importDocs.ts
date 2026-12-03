@@ -37,7 +37,7 @@ const fill = <T extends Record<string, any>>(cur: T, next: Partial<T>) => {
 const money = (n: number) => n.toLocaleString('vi-VN')
 
 /** "Bệnh viện Ba Bể" → "BVBaBe"; "Trung tâm Y tế huyện X" → "TTYTX" */
-function makeShort(name: string) {
+export function makeShort(name: string) {
   let s = name
     .replace(/bệnh\s*viện/gi, 'BV ')
     .replace(/trung\s*tâm\s*y\s*tế/gi, 'TTYT ')
@@ -54,7 +54,7 @@ function makeShort(name: string) {
   )
 }
 
-async function uniqueShort(base: string) {
+export async function uniqueShort(base: string) {
   for (let i = 1; ; i++) {
     const s = i === 1 ? base : `${base}${i}`
     if (!(await prisma.hospital.findUnique({ where: { shortName: s } }))) return s
@@ -94,7 +94,9 @@ async function findOrCreateHospital(p: ParsedDoc, hint?: number | null) {
     province,
   }
   if (h) {
-    const d = fill(h, info)
+    const d: Record<string, any> = fill(h, info)
+    // Tên viết theo hợp đồng là chuẩn (VD viện được tạo trước từ file mẫu viết IN HOA)
+    if (b.name && h.name !== b.name && normalizeName(h.name) === normalizeName(b.name)) d.name = b.name
     if (Object.keys(d).length) h = await prisma.hospital.update({ where: { id: h.id }, data: d })
     return { hospital: h, created: false }
   }

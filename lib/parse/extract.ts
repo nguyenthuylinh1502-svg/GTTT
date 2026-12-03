@@ -2,6 +2,7 @@
 // PDF: đọc theo TỌA ĐỘ chữ trên trang để tách đúng từng cột của bảng (pdf → text thường làm dính các ô).
 import mammoth from 'mammoth'
 import * as XLSX from 'xlsx'
+import { sniff } from '@/lib/docs/convert'
 
 export interface Extracted {
   kind: 'pdf' | 'docx' | 'doc' | 'xlsx' | 'text'
@@ -209,6 +210,12 @@ function extractSheet(buf: Buffer): Extracted {
 }
 
 export async function extractFile(buf: Buffer, fileName: string): Promise<Extracted> {
+  // Theo nội dung thật của file trước (file hay bị đổi đuôi), sau đó mới theo đuôi
+  const real = sniff(buf, fileName)
+  if (real === 'pdf') return extractPdf(buf)
+  if (real === 'docx') return extractDocx(buf)
+  if (real === 'xlsx' || real === 'xls') return extractSheet(buf)
+  if (real === 'doc') return extractDoc(buf)
   const n = fileName.toLowerCase()
   if (n.endsWith('.pdf')) return extractPdf(buf)
   if (n.endsWith('.docx')) return extractDocx(buf)
