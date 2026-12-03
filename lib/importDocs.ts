@@ -70,7 +70,15 @@ function categoryOf(pkg?: string) {
   return undefined
 }
 
-async function findOrCreateHospital(p: ParsedDoc, hint?: number | null) {
+/** Tên viết IN HOA → tìm cách viết thường của chính tên đó trong văn bản; không có thì viết hoa chữ đầu mỗi từ. */
+export function properName(name: string, text = ''): string {
+  if (name !== name.toLocaleUpperCase('vi')) return name
+  const re = new RegExp(name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'giu')
+  for (const m of text.matchAll(re)) if (m[0] !== m[0].toLocaleUpperCase('vi')) return m[0].replace(/\s+/g, ' ')
+  return name.toLocaleLowerCase('vi').replace(/(^|\s)\p{L}/gu, c => c.toLocaleUpperCase('vi')).replace(/^Bệnh Viện/, 'Bệnh viện')
+}
+
+async function findOrCreateHospital(p: ParsedDoc, hint?: number | null, text = '') {
   const b = p.buyer
   let h =
     (b.taxCode && (await prisma.hospital.findFirst({ where: { taxCode: b.taxCode } }))) ||
@@ -96,13 +104,13 @@ async function findOrCreateHospital(p: ParsedDoc, hint?: number | null) {
   if (h) {
     const d: Record<string, any> = fill(h, info)
     // Tên viết theo hợp đồng là chuẩn (VD viện được tạo trước từ file mẫu viết IN HOA)
-    if (b.name && h.name !== b.name && normalizeName(h.name) === normalizeName(b.name)) d.name = b.name
+    if (b.name && h.name !== b.name && b.name !== b.name.toLocaleUpperCase('vi') && normalizeName(h.name) === normalizeName(b.name)) d.name = b.name
     if (Object.keys(d).length) h = await prisma.hospital.update({ where: { id: h.id }, data: d })
     return { hospital: h, created: false }
   }
   if (!b.name) return { hospital: null, created: false }
   const created = await prisma.hospital.create({
-    data: { ...Object.fromEntries(Object.entries(info).filter(([, v]) => v != null)), name: b.name, shortName: await uniqueShort(makeShort(b.name)) } as any,
+    data: { ...Object.fromEntries(Object.entries(info).filter(([, v]) => v != null)), name: properName(b.name, text), shortName: await uniqueShort(makeShort(properName(b.name, text))) } as any,
   })
   return { hospital: created, created: true }
 }
@@ -195,7 +203,7 @@ export async function importDocuments(files: InFile[], opts: Opts): Promise<Impo
     if (p.kind !== 'CONTRACT') continue
     const warnings = [...p.notes]
     try {
-      const { hospital, created } = await findOrCreateHospital(p, opts.hospitalId)
+      const { hospital, created } = await findOrCreateHospital(p, opts.hospitalId, text)
       if (!hospital) {
         results.push({ fileName: f.name, kind: p.kind, status: 'error', message: 'Không tìm thấy tên Bên mua (Chủ đầu tư) trong file', warnings })
         continue
@@ -264,6 +272,28 @@ export async function importDocuments(files: InFile[], opts: Opts): Promise<Impo
   for (const { f, p } of parsed) {
     if (!p || p.kind === 'CONTRACT') continue
     const warnings = [...p.notes]
+    if (p.kind === 'TEMPLATE') {
+      // File 08A / BBNT đã làm → tự chuyển thành mẫu riêng của viện
+      try {
+        const { learnTemplate } = await import('@/lib/docs/learnTemplate')
+        const r: any = await learnTemplate(f.buf, f.name, { hospitalId: opts.hospitalId })
+        const what = r.docType === 'MAU_08A' ? 'mẫu 08A' : 'mẫu Biên bản nghiệm thu'
+        results.push({
+          fileName: f.name,
+          kind: p.kind,
+          status: 'ok',
+          message: r.template
+            ? `Đây là file ${what} → đã lưu làm ${what} riêng cho ${r.hospital?.name ?? 'mọi viện'} (tự nhận ${r.report.length} chỗ dữ liệu). Lần sau sinh file sẽ theo đúng bố cục này.`
+            : `Đây là file ${what}. ${r.note}`,
+          warnings,
+          hospitalId: r.hospital?.id,
+          hospitalName: r.hospital?.name,
+        })
+      } catch (e: any) {
+        results.push({ fileName: f.name, kind: p.kind, status: 'error', message: e?.message ?? String(e), warnings })
+      }
+      continue
+    }
     if (p.kind === 'UNKNOWN') {
       results.push({
         fileName: f.name,
@@ -300,7 +330,11 @@ export async function importDocuments(files: InFile[], opts: Opts): Promise<Impo
           fileName: f.name,
           kind: p.kind,
           status: 'need_contract',
-          message: `Đọc được ${p.kind === 'CATALOG' ? `${p.items.length} mặt hàng, tổng ${money(p.itemsTotal ?? 0)}` : 'phụ lục'} nhưng chưa biết thuộc hợp đồng nào — chọn hợp đồng rồi bấm "Gắn"`,
+          message:
+            `Đọc được ${p.kind === 'CATALOG' ? `${p.items.length} mặt hàng, tổng ${money(p.itemsTotal ?? 0)}` : 'phụ lục'}` +
+            (p.contractNumber
+              ? `, kèm theo Hợp đồng số ${p.contractNumber} — hợp đồng này chưa có trong app: đẩy file hợp đồng (có thể cùng lúc với file này), hoặc chọn hợp đồng rồi bấm "Gắn"`
+              : ` nhưng chưa biết thuộc hợp đồng nào — chọn hợp đồng rồi bấm "Gắn"`),
           warnings,
           itemsCount: p.items.length,
           itemsTotal: p.itemsTotal,

@@ -37,7 +37,7 @@ export interface CatalogRow {
   amount?: number
 }
 
-export type DocKind = 'CONTRACT' | 'CATALOG' | 'AMENDMENT' | 'UNKNOWN'
+export type DocKind = 'CONTRACT' | 'CATALOG' | 'AMENDMENT' | 'TEMPLATE' | 'UNKNOWN'
 
 export interface ParsedDoc {
   kind: DocKind
@@ -142,8 +142,10 @@ function field(ls: string[], re: RegExp, opts: { join?: boolean } = {}): string 
     let v = m[1] ?? ''
     if (opts.join) {
       let j = i + 1
-      while (j < ls.length && j <= i + 2 && (/^Tại\b/i.test(ls[j]) || (!LABEL.test(ls[j]) && /[,\-–]$|chi\s*nhánh$|Thái$/i.test(v.trim())))) {
-        v = v.replace(/[,\s]+$/, '') + (/^Tại\b/i.test(ls[j]) ? ', ' : ' ') + ls[j]
+      const cont = (l: string) => /^Tại\b/i.test(l) || (/^[-–(]/.test(l) && !/^[-–]\s*(Chức|Mã\s*số|Điện|Đại|E-?mail|Fax)/i.test(l))
+      while (j < ls.length && j <= i + 2 && (cont(ls[j]) || (!LABEL.test(ls[j]) && /[,\-–]$|chi\s*nhánh$|Thái$/i.test(v.trim())))) {
+        const nx = ls[j].replace(/^[-–]\s*/, '')
+        v = v.replace(/[,\s]+$/, '') + (/^Tại\b/i.test(ls[j]) || /^[-–]/.test(ls[j]) ? ', ' : ' ') + nx
         j++
       }
     }
@@ -159,9 +161,10 @@ function parseParty(block: string, role: 'buyer' | 'seller'): Party {
   const cut = (v?: string) => clean(v?.split(/\s+[-–]\s*(?:Chức\s*vụ|Email|E-mail|Mã\s*đơn\s*vị|Fax)|\s{2,}Chức\s*vụ|\s+Chức\s*vụ\s*:/i)[0])
   let name =
     field(ls, /^Tên\s*(?:chủ\s*đầu\s*tư|nhà\s*thầu|đơn\s*vị|doanh\s*nghiệp|công\s*ty|bệnh\s*viện)?\s*:\s*(.+)$/i) ??
+    field(ls, /^Tên\s*(?:chủ\s*đầu\s*tư|nhà\s*thầu|đơn\s*vị|bên\s*mua|bên\s*bán)\s+(.{4,})$/i) ??
     clean(head.split(/[:)]\s*/).slice(1).join(' ').replace(/\(.*?\)/g, ''))
   if (name && /sau\s*đây/i.test(name)) name = undefined
-  const repLine = field(ls, /^(?:Đại\s*diện(?:\s*hợp\s*pháp|\s*theo\s*pháp\s*luật)?(?:\s*là)?|Người\s*đại\s*diện|Do)\s*(?:ông|bà)?\s*:\s*(.+)$/i) ?? field(ls, /^Đại\s*diện\s*(?:là\s*)?((?:Ông|Bà)\s.+)$/i)
+  const repLine = field(ls, /^(?:Đại\s*diện(?:\s*hợp\s*pháp|\s*theo\s*pháp\s*luật)?(?:\s*là)?|Người\s*đại\s*diện|Do)\s*(?:(?:ông|bà)(?:\s*\/\s*(?:ông|bà))?)?\s*:\s*(.+)$/i) ?? field(ls, /^Đại\s*diện\s*(?:là\s*)?((?:Ông|Bà)\s.+)$/i)
   let rep = cut(repLine)
   let repTitle: string | undefined
   const t = rep?.match(/^(Ông|Bà)\s+(.+)$/i)
@@ -277,7 +280,10 @@ export function parseDocument(ex: Extracted): ParsedDoc {
   const isContract = !isAppendixTitle && /HỢP\s*ĐỒNG/i.test(head) && (!!bBlock || !!contractNumber)
 
   let kind: DocKind = 'UNKNOWN'
-  if (isContract) kind = 'CONTRACT'
+  // File 08A / Biên bản nghiệm thu đã làm (không phải HĐ) → dùng làm mẫu
+  const title = text.slice(0, 800)
+  if (/BIÊN\s*BẢN\s*(BÀN\s*GIAO|NGHIỆM\s*THU|GIAO\s*NHẬN)|BẢNG\s*XÁC\s*ĐỊNH\s*GIÁ\s*TRỊ|Mẫu\s*số\s*08|ĐỀ\s*NGHỊ\s*THANH\s*TOÁN/iu.test(title)) kind = 'TEMPLATE'
+  else if (isContract) kind = 'CONTRACT'
   else if (isAmendment) kind = 'AMENDMENT'
   else if (items.length) kind = 'CATALOG'
   else if (isAppendixTitle) kind = 'AMENDMENT'

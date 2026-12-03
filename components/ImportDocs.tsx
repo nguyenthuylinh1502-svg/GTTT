@@ -5,8 +5,8 @@ import Link from 'next/link'
 import { UploadCloud, CheckCircle2, AlertTriangle, XCircle, Link2 } from 'lucide-react'
 import { api, money, dmy } from '@/components/ui'
 
-const ACCEPT = '.pdf,.docx,.doc,.xlsx,.xls,.csv'
-const KIND: Record<string, string> = { CONTRACT: 'Hợp đồng', CATALOG: 'Bảng giá / danh mục', AMENDMENT: 'Phụ lục sửa đổi', UNKNOWN: 'Không rõ' }
+const ACCEPT = '.pdf,.docx,.doc,.rtf,.odt,.xlsx,.xls,.csv'
+const KIND: Record<string, string> = { CONTRACT: 'Hợp đồng', CATALOG: 'Bảng giá / danh mục', AMENDMENT: 'Phụ lục sửa đổi', TEMPLATE: 'Mẫu 08A / BBNT', UNKNOWN: 'Không rõ' }
 
 type Result = {
   fileName: string
@@ -85,7 +85,7 @@ export function ImportDocs({ contractId, hospitalId, onDone, compact }: { contra
         <UploadCloud className="mx-auto text-blue-500" size={compact ? 24 : 36} />
         <p className="font-medium mt-2">{busy ? 'Đang đọc và lưu…' : 'Kéo thả hoặc bấm để chọn file — chọn được NHIỀU file cùng lúc'}</p>
         <p className="text-xs text-slate-500 mt-1">
-          Hợp đồng, bảng giá phụ lục, phụ lục sửa đổi · PDF, Word (.docx, .doc), Excel (.xlsx, .xls) · Hệ thống tự nhận loại file, tự tạo khách hàng & hợp đồng, tự lấy danh mục hàng hóa.
+          Hợp đồng, bảng giá, phụ lục, file 08A / BBNT đã làm (thành mẫu) · PDF, Word, Excel — đuôi file sai cũng được · Hệ thống tự nhận loại file, tự tạo khách hàng & hợp đồng, tự lấy danh mục hàng hóa.
         </p>
         <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" onChange={e => upload(e.target.files)} />
       </div>

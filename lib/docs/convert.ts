@@ -36,10 +36,12 @@ export function sniff(buf: Buffer, fileName = ''): RealKind {
 }
 
 async function findSoffice(): Promise<string | null> {
+  // LibreOffice bản AppImage đã giải nén: ~/.local/libreoffice/squashfs-root/opt/libreofficeX.Y/program/soffice
+  const optDir = path.join(os.homedir(), '.local/libreoffice/squashfs-root/opt')
+  const bundled = (await fs.readdir(optDir).catch(() => [] as string[])).filter(d => d.startsWith('libreoffice')).map(d => path.join(optDir, d, 'program/soffice'))
   const cands = [
     process.env.SOFFICE_PATH,
-    path.join(os.homedir(), '.local/libreoffice/squashfs-root/AppRun'),
-    path.join(os.homedir(), '.local/libreoffice/squashfs-root/opt/libreoffice/program/soffice'),
+    ...bundled,
     '/usr/bin/soffice',
     '/usr/bin/libreoffice',
     '/snap/bin/libreoffice',

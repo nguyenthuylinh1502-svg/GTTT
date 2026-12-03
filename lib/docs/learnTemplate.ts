@@ -3,7 +3,7 @@ import path from 'path'
 import { prisma } from '@/lib/prisma'
 import { HttpError } from '@/lib/auth'
 import { saveFileUnique } from '@/lib/storage'
-import { makeShort, uniqueShort } from '@/lib/importDocs'
+import { makeShort, properName, uniqueShort } from '@/lib/importDocs'
 import { normalizeName } from '@/lib/parse/saleParser'
 import { autoTemplate, detectDocType, docxText, type DocType, type KnownValues } from './autoTemplate'
 import { renderDocx, validateTemplate } from './render'
@@ -79,7 +79,7 @@ export async function learnTemplate(input: Buffer, fileName: string, opts: { doc
     report = r.report
     // Chưa có viện trong hệ thống → tạo từ khối Bên A của file
     if (!hospital && r.found.buyerName) {
-      const name = r.found.buyerName === r.found.buyerName.toLocaleUpperCase('vi') ? r.found.buyerName.toLocaleLowerCase('vi').replace(/(^|\s)\p{L}/gu, s => s.toLocaleUpperCase('vi')) : r.found.buyerName
+      const name = properName(r.found.buyerName, text)
       hospital =
         (r.found.buyerTaxCode && all.find(h => h.taxCode === r.found.buyerTaxCode)) ||
         (await prisma.hospital.create({
