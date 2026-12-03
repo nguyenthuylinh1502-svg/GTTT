@@ -7,12 +7,13 @@ import { commitTemp, day, num, str } from '@/lib/upload'
 export const POST = handle(async (req: Request) => {
   const me = await requireUser('SALE', 'edit')
   const b = await req.json()
-  const hospital = await prisma.hospital.findUniqueOrThrow({ where: { id: Number(b.hospitalId) } })
   const list: any[] = Array.isArray(b.invoices) ? b.invoices : []
   if (!list.length) throw new HttpError(400, 'Không có hóa đơn nào để lưu')
-  const contractIds = new Set((await prisma.contract.findMany({ where: { hospitalId: hospital.id }, select: { id: true } })).map(c => c.id))
-
-  const file = b.tempKey ? await commitTemp(String(b.tempKey), `${hospital.shortName}/Sale`) : null
+  // Mỗi hóa đơn mang viện của nó (file Sale có thể gồm nhiều viện)
+  const contracts = new Map((await prisma.contract.findMany({ select: { id: true, hospitalId: true } })).map(c => [c.id, c.hospitalId]))
+  const firstHosp = contracts.get(num(list[0]?.contractId) ?? -1) ?? num(b.hospitalId)
+  const folder = firstHosp ? (await prisma.hospital.findUnique({ where: { id: firstHosp } }))?.shortName ?? '_chung' : '_chung'
+  const file = b.tempKey ? await commitTemp(String(b.tempKey), `${folder}/Sale`) : null
   const upload = await prisma.saleUpload.create({ data: { fileName: file?.fileName ?? 'nhap-tay', fileKey: file?.key, uploadedBy: me.phone } })
 
   let created = 0, replaced = 0, skipped = 0
@@ -20,11 +21,12 @@ export const POST = handle(async (req: Request) => {
     const invoiceNumber = str(inv.invoiceNumber)
     const invoiceDate = day(inv.invoiceDate)
     const contractId = num(inv.contractId)
-    if (!invoiceNumber || !invoiceDate || !contractId || !contractIds.has(contractId)) {
+    const hospitalId = contractId ? contracts.get(contractId) : undefined
+    if (!invoiceNumber || !invoiceDate || !contractId || !hospitalId) {
       skipped++
       continue
     }
-    const old = await prisma.invoice.findUnique({ where: { hospitalId_invoiceNumber: { hospitalId: hospital.id, invoiceNumber } } })
+    const old = await prisma.invoice.findUnique({ where: { hospitalId_invoiceNumber: { hospitalId, invoiceNumber } } })
     if (old && !b.overwrite) {
       skipped++
       continue
@@ -38,7 +40,7 @@ export const POST = handle(async (req: Request) => {
       unitPrice: num(l.unitPrice) ?? 0,
       amount: num(l.amount) ?? 0,
     }))
-    const data = { hospitalId: hospital.id, contractId, uploadId: upload.id, invoiceNumber, invoiceDate, totalAmount: num(inv.total) ?? 0, lines: { create: lines } }
+    const data = { hospitalId, contractId, uploadId: upload.id, invoiceNumber, invoiceDate, totalAmount: num(inv.total) ?? 0, lines: { create: lines } }
     if (old) {
       await prisma.$transaction([prisma.invoice.delete({ where: { id: old.id } }), prisma.invoice.create({ data })])
       replaced++

@@ -17,7 +17,7 @@ const CONTENT_W = PAGE_W - MARGIN.left - MARGIN.right // 9071
 
 const FONT = 'Times New Roman'
 const BODY = 26 // 13pt
-const SMALL = 24 // 12pt
+const SMALL = 25 // 12.5pt (tối thiểu theo yêu cầu)
 
 type RunOpt = { b?: boolean; i?: boolean; size?: number }
 const r = (text: string, o: RunOpt = {}) => new TextRun({ text, bold: o.b, italics: o.i, size: o.size ?? BODY, font: FONT })
@@ -175,10 +175,12 @@ export async function builtin08A(): Promise<Buffer> {
 
 // ═══════════════════════════════ MẪU BBNT ══════════════════════════════
 export async function builtinBBNT(): Promise<Buffer> {
-  const w = [700, 3171, 1300, 1200, 1200, 1500]
+  // 7 cột; tổng = CONTENT_W (9071). Hàng tiêu đề lặp lại ở đầu mỗi trang khi bảng dài.
+  const w = [700, 2371, 1700, 900, 1000, 1100, 1300]
   const headerRow = new TableRow({
     tableHeader: true,
-    children: ['STT', 'Tên sản phẩm', 'Đơn vị tính', 'Số lượng', 'Đơn giá', 'Thành tiền'].map((h, i) => cell(h, w[i], { b: true })),
+    cantSplit: true,
+    children: ['STT', 'Tên sản phẩm', 'Quy cách', 'Đơn vị tính', 'Số lượng', 'Đơn giá', 'Thành tiền'].map((h, i) => cell(h, w[i], { b: true })),
   })
   const goods = new Table({
     width: { size: CONTENT_W, type: WidthType.DXA },
@@ -190,11 +192,12 @@ export async function builtinBBNT(): Promise<Buffer> {
         cantSplit: true,
         children: [
           cell('{#hang}{stt}', w[0]),
-          cell('{ten}', w[1]),
-          cell('{dvt}', w[2]),
-          cell('{so_luong}', w[3]),
-          cell('{don_gia}', w[4], { align: AlignmentType.RIGHT }),
-          cell('{thanh_tien}{/hang}', w[5], { align: AlignmentType.RIGHT }),
+          cell('{ten}', w[1], { align: AlignmentType.LEFT }),
+          cell('{quy_cach}', w[2], { align: AlignmentType.LEFT }),
+          cell('{dvt}', w[3]),
+          cell('{so_luong}', w[4], { align: AlignmentType.RIGHT }),
+          cell('{don_gia}', w[5], { align: AlignmentType.RIGHT }),
+          cell('{thanh_tien}{/hang}', w[6], { align: AlignmentType.RIGHT }),
         ],
       }),
     ],
@@ -207,7 +210,7 @@ export async function builtinBBNT(): Promise<Buffer> {
     rows: [
       new TableRow({
         cantSplit: true,
-        children: [cell('', w[0]), cell('Tổng', w[1], { b: true }), cell('', w[2]), cell('', w[3]), cell('', w[4]), cell('{tong}', w[5], { b: true, align: AlignmentType.RIGHT })],
+        children: [cell('', w[0]), cell('Tổng', w[1], { b: true }), cell('', w[2]), cell('', w[3]), cell('', w[4]), cell('', w[5]), cell('{tong}', w[6], { b: true, align: AlignmentType.RIGHT })],
       }),
     ],
   })

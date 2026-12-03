@@ -1,6 +1,7 @@
 // Gom dữ liệu từ DB → bộ thẻ để điền vào mẫu 08A / BBNT.
 // Kết quả được hiển thị cho người dùng xem / sửa trước khi sinh file.
 import { prisma } from '@/lib/prisma'
+import { properName } from '@/lib/importDocs'
 import { fmtDate, fmtDateLong, fmtMoney, fmtQty, moneyToWords } from '@/lib/format'
 
 export type CumulativeMode = 'PREVIOUS_ONLY' | 'INCLUDE_CURRENT' | 'BY_PAYMENT_RECEIVED' | 'NONE'
@@ -47,7 +48,8 @@ async function contractContext(contractId: number, asOf: Date) {
 
   // Bên mua: HĐ → nếu trống lấy từ hồ sơ khách hàng → phụ lục sửa đổi gần nhất (đã ký trước ngày lập) ghi đè
   const buyer = {
-    name: contract.buyerName || h.name,
+    // HĐ ghi tên IN HOA → dùng cách viết thường (tên khách hàng); thẻ *_ten_hoa vẫn in hoa
+    name: contract.buyerName && contract.buyerName === contract.buyerName.toLocaleUpperCase('vi') ? properName(contract.buyerName, [h.name, contract.extractedText ?? ''].join('\n')) : contract.buyerName || h.name,
     taxCode: contract.buyerTaxCode || h.taxCode || '',
     address: contract.buyerAddress || h.address || '',
     bank: contract.buyerBank || h.bankAccount || '',
@@ -152,7 +154,13 @@ export async function build08AData(opts: { contractId: number; month: string; in
     _sum: { totalAmount: true },
     where: { contractId: contract.id, invoiceDate: { lt: from } },
   })
-  const prevTotal = prev._sum.totalAmount ?? 0
+  const opening = contract.openingCumulative ?? 0
+  const prevTotal = (prev._sum.totalAmount ?? 0) + opening
+  if (!prev._sum.totalAmount && !opening && contract.signingDate && contract.signingDate < new Date(from.getFullYear(), from.getMonth() - 1, 1))
+    warnings.push(
+      `Lũy kế Mục 6 đang = 0: app chưa có hóa đơn nào của HĐ này trước tháng ${monthLabel(opts.month)} (HĐ ký ${fmtDate(contract.signingDate)}). ` +
+        'Nếu đã bán trước đó: tải file Sale từ đầu hợp đồng, hoặc nhập "Lũy kế trước khi dùng app" ở trang hợp đồng.',
+    )
   let cumulative = 0
   if (mode === 'PREVIOUS_ONLY') cumulative = prevTotal
   else if (mode === 'INCLUDE_CURRENT') cumulative = prevTotal + current
@@ -223,30 +231,38 @@ export async function buildBBNTData(opts: { contractId: number; mode: 'DAY' | 'M
   if (!invoices.length) warnings.push('Không có hóa đơn nào trong kỳ đã chọn.')
 
   // Gộp dòng cùng mặt hàng + cùng đơn giá (BBNT theo tháng có nhiều hóa đơn)
-  const rows = new Map<string, { ma: string; ten: string; quy_cach: string; dvt: string; qty: number; price: number; amount: number }>()
+  type Row = { ma: string; ten: string; quy_cach: string; ham_luong: string; hoat_chat: string; dang_bao_che: string; sdk: string; nha_sx: string; nuoc_sx: string; dvt: string; qty: number; price: number; amount: number }
+  const rows = new Map<string, Row>()
   for (const inv of invoices) {
     for (const l of inv.lines) {
       const c = l.catalogItem
       if (!c) warnings.push(`HĐ ${inv.invoiceNumber}: "${l.itemName}" không khớp danh mục phụ lục — đang dùng tên/ĐVT/giá từ file Sale.`)
-      const key = `${c?.id ?? l.itemName}|${l.unitPrice}`
+      const key = c ? `c${c.id}` : `${l.itemName}|${l.unitPrice}`
       const row = rows.get(key) ?? {
         ma: c?.itemCode ?? l.itemCode ?? '',
         ten: c?.itemName ?? l.itemName,
-        quy_cach: c?.specification ?? '',
+        quy_cach: c?.packing ?? c?.specification ?? '',
+        ham_luong: c?.specification ?? '',
+        hoat_chat: c?.activeIngr ?? '',
+        dang_bao_che: c?.dosageForm ?? '',
+        sdk: c?.regNumber ?? '',
+        nha_sx: c?.manufacturer ?? '',
+        nuoc_sx: c?.country ?? '',
         dvt: c?.unit ?? l.unit ?? '',
         qty: 0,
-        price: l.unitPrice,
+        // Giá mua theo hợp đồng (danh mục phụ lục); chỉ dùng giá Sale khi mặt hàng không có trong HĐ
+        price: c?.unitPrice ?? l.unitPrice,
         amount: 0,
       }
       row.qty += l.quantity
-      row.amount += l.amount
+      row.amount = Math.round(row.qty * row.price)
       rows.set(key, row)
     }
   }
   const total = invoices.reduce((s, i) => s + i.totalAmount, 0)
   const linesTotal = [...rows.values()].reduce((s, r) => s + r.amount, 0)
   if (invoices.length && Math.abs(linesTotal - total) >= 1) {
-    warnings.push(`Tổng các dòng hàng (${fmtMoney(linesTotal)}) khác tổng hóa đơn (${fmtMoney(total)}). Kiểm tra lại đơn giá trong danh mục phụ lục.`)
+    warnings.push(`Tổng theo giá hợp đồng (${fmtMoney(linesTotal)}) khác tổng tiền hóa đơn Sale (${fmtMoney(total)}). BBNT in theo giá hợp đồng — kiểm tra lại giá trong hóa đơn hoặc bảng giá.`)
   }
 
   const docDate = opts.docDate
@@ -266,13 +282,20 @@ export async function buildBBNTData(opts: { contractId: number; mode: 'DAY' | 'M
       ma: r.ma,
       ten: r.ten,
       quy_cach: r.quy_cach,
+      ham_luong: r.ham_luong,
+      hoat_chat: r.hoat_chat,
+      dang_bao_che: r.dang_bao_che,
+      sdk: r.sdk,
+      nha_sx: r.nha_sx,
+      nuoc_sx: r.nuoc_sx,
       dvt: r.dvt,
       so_luong: fmtQty(r.qty),
       don_gia: fmtMoney(r.price),
       thanh_tien: fmtMoney(r.amount),
     })),
-    tong: fmtMoney(total),
-    bang_chu: moneyToWords(total),
+    // Tổng theo bảng (SL × giá hợp đồng) — khớp với các dòng in ra
+    tong: fmtMoney(linesTotal || total),
+    bang_chu: moneyToWords(linesTotal || total),
     so_ban: '04',
     moi_ben_giu: '02',
   }

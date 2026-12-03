@@ -205,26 +205,31 @@ const COL: [keyof CatalogRow, RegExp][] = [
   ['country', /nước/i],
   ['unit', /đơn\s*vị\s*tính|^đvt$|^đơn\s*vị$/i],
   ['quantity', /số\s*lượng|^sl$|khối\s*lượng/i],
-  ['unitPrice', /đơn\s*giá|giá\s*(trúng\s*thầu|bán|hđ|hợp\s*đồng)/i],
+  ['unitPrice', /đơn\s*giá|^giá\s*(trúng\s*thầu|bán)/i],
   ['amount', /thành\s*tiền|giá\s*trị/i],
 ]
+
+/** Số lượng × đơn giá phải ≈ thành tiền; lệch (do đọc sai dấu phân cách) → tính lại từ thành tiền */
+function fixQty(q: number | null, price: number, amount: number | null): number | undefined {
+  if (amount && price) {
+    const byAmount = amount / price
+    if (q == null || Math.abs(q * price - amount) > Math.max(1, amount * 0.001)) {
+      if (Math.abs(byAmount - Math.round(byAmount)) < 0.01) return Math.round(byAmount)
+    }
+  }
+  return q ?? undefined
+}
 
 function tableRows(rows: string[][]): CatalogRow[] {
   // Dòng tiêu đề: có cột tên và cột đơn giá (xét cả tiêu đề 2 dòng gộp)
   let hi = -1
   let head: string[] = []
-  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+  const ok = (r: string[]) => r.some(c => COL[2][1].test(c)) && r.some(c => COL[13][1].test(c))
+  // Ưu tiên 1 dòng tiêu đề đầy đủ; chỉ ghép 2 dòng khi không có dòng nào đủ (tránh ghép nhầm dòng tên bảng)
+  for (let i = 0; i < Math.min(rows.length, 15) && hi < 0; i++) if (ok(rows[i])) (hi = i), (head = rows[i])
+  for (let i = 0; i < Math.min(rows.length, 15) && hi < 0; i++) {
     const merged = rows[i].map((c, j) => [c, rows[i + 1]?.[j] ?? ''].join(' ').trim())
-    if (rows[i].some(c => COL[2][1].test(c)) && rows[i].some(c => COL[13][1].test(c))) {
-      hi = i
-      head = rows[i]
-      break
-    }
-    if (merged.some(c => COL[2][1].test(c)) && merged.some(c => COL[13][1].test(c))) {
-      hi = i + 1
-      head = merged
-      break
-    }
+    if (ok(merged)) (hi = i + 1), (head = merged)
   }
   if (hi < 0) return []
   const idx: Partial<Record<keyof CatalogRow, number>> = {}
@@ -256,7 +261,7 @@ function tableRows(rows: string[][]): CatalogRow[] {
       manufacturer: get(r, 'manufacturer'),
       country: get(r, 'country'),
       unit: get(r, 'unit'),
-      quantity: parseQty(get(r, 'quantity')) ?? undefined,
+      quantity: fixQty(parseQty(get(r, 'quantity')), price, parseMoneyVN(get(r, 'amount'))),
       unitPrice: price,
       amount: parseMoneyVN(get(r, 'amount')) ?? undefined,
     })

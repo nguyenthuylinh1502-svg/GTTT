@@ -113,6 +113,27 @@ export function CardHead({ title, onReload, loading, children }: { title: React.
   )
 }
 
+/** Chọn tháng (giá trị "yyyy-mm") — 2 ô Tháng / Năm, chạy trên mọi trình duyệt (Firefox không có ô type=month). */
+export function MonthPicker({ value, onChange, allowEmpty, className }: { value: string; onChange: (v: string) => void; allowEmpty?: boolean; className?: string }) {
+  const [y, m] = value && /^\d{4}-\d{2}$/.test(value) ? value.split('-') : ['', '']
+  const now = new Date().getFullYear()
+  const years: number[] = []
+  for (let i = now + 1; i >= now - 6; i--) years.push(i)
+  const set = (yy: string, mm: string) => onChange(yy && mm ? `${yy}-${mm}` : '')
+  return (
+    <div className={'flex gap-2 ' + (className ?? '')}>
+      <select className="input" value={m} onChange={e => set(y || String(now), e.target.value)}>
+        {(allowEmpty || !m) && <option value="">{allowEmpty ? 'Mọi tháng' : '— Tháng —'}</option>}
+        {Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0')).map(x => <option key={x} value={x}>Tháng {Number(x)}</option>)}
+      </select>
+      <select className="input" value={y} onChange={e => set(e.target.value, m || String(new Date().getMonth() + 1).padStart(2, '0'))}>
+        {!y && <option value="">— Năm —</option>}
+        {years.map(x => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </div>
+  )
+}
+
 export function Empty({ children }: { children: React.ReactNode }) {
   return <div className="text-center text-sm text-slate-400 py-10">{children}</div>
 }

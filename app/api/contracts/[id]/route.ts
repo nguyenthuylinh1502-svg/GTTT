@@ -29,6 +29,7 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
   if (data.contractNumber === null) throw new HttpError(400, 'Số hợp đồng không được để trống')
   if (b.signingDate !== undefined) data.signingDate = day(b.signingDate)
   if (b.totalValue !== undefined) data.totalValue = num(b.totalValue) ?? undefined
+  if (b.openingCumulative !== undefined) data.openingCumulative = num(b.openingCumulative)
   if (b.isActive !== undefined) data.isActive = !!b.isActive
   return NextResponse.json(await prisma.contract.update({ where: { id: Number(params.id) }, data }))
 })

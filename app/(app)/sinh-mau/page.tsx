@@ -2,7 +2,7 @@
 // Sinh 08A / BBNT: chọn → xem trước dữ liệu (sửa được) → sinh file .docx
 import { useEffect, useState } from 'react'
 import { Wand2, Download, Eye } from 'lucide-react'
-import { api, useApi, Alert, RefreshButton, Field, PageHeader, dmy, money, ymd } from '@/components/ui'
+import { api, useApi, Alert, MonthPicker, RefreshButton, Field, PageHeader, dmy, money, ymd } from '@/components/ui'
 
 type Kind = 'MAU_08A' | 'BBNT'
 
@@ -41,6 +41,12 @@ export default function GeneratePage() {
   const [docType, setDocType] = useState<Kind>('MAU_08A')
   const [bbntMode, setBbntMode] = useState<'DAY' | 'MONTH'>('DAY')
   const [month, setMonth] = useState('')
+  const { data: allInv } = useApi<any[]>(contractId ? `/api/sales/invoices?contractId=${contractId}` : null, [])
+  useEffect(() => {
+    if (!contractId || month || !allInv.length) return
+    const last = allInv.map(i => String(i.invoiceDate).slice(0, 7)).sort().pop()
+    if (last) setMonth(last)
+  }, [allInv, contractId, month])
   const [day, setDay] = useState('')
   const [docDate, setDocDate] = useState('')
   const { data: invoices, reload: reloadInv, loading: invLoading } = useApi<any[]>(contractId && month ? `/api/sales/invoices?contractId=${contractId}&month=${month}` : null, [])
@@ -126,7 +132,7 @@ export default function GeneratePage() {
             </select>
           </Field>
         ) : <div />}
-        <Field label="Tháng"><input type="month" className="input" value={month} onChange={e => { setMonth(e.target.value); setDay('') }} /></Field>
+        <Field label="Tháng"><MonthPicker value={month} onChange={v => { setMonth(v); setDay('') }} /></Field>
         {docType === 'BBNT' && bbntMode === 'DAY' && (
           <Field label="Ngày hóa đơn" hint={month && !uniqDays.length ? 'Tháng này không có hóa đơn' : undefined}>
             <select className="input" value={day} onChange={e => setDay(e.target.value)} disabled={!uniqDays.length}>

@@ -201,7 +201,7 @@ function extractSheet(buf: Buffer): Extracted {
   const tables: string[][][] = []
   const texts: string[] = []
   for (const name of wb.SheetNames) {
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: false, defval: '' })
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: false, rawNumbers: true, defval: '' })
     const clean = rows.map(r => r.map(c => String(c ?? '').replace(/\s+/g, ' ').trim()))
     tables.push(clean)
     texts.push(clean.map(r => r.filter(Boolean).join(' ')).filter(Boolean).join('\n'))

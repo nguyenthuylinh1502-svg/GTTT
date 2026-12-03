@@ -62,6 +62,9 @@ export function parseQty(v: unknown): number | null {
   if (typeof v === 'number') return v
   let s = String(v).trim().replace(/\s/g, '')
   if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '') // 1.200 = một nghìn hai trăm
+  else if (/^\d{1,3}(,\d{3})+$/.test(s)) s = s.replace(/,/g, '') // 1,200 (kiểu Excel tiếng Anh)
+  else if (/^\d{1,3}(,\d{3})+\.\d+$/.test(s)) s = s.replace(/,/g, '') // 1,200.5
+  else if (/^\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, '') // 1.200,5
   s = s.replace(',', '.')
   const n = Number(s)
   return isNaN(n) ? null : n

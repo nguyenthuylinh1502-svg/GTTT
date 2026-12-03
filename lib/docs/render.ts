@@ -12,6 +12,35 @@ function enforceMargins(xml: string): string {
   })
 }
 
+// Chữ: Times New Roman, cỡ 12.5 – 14 pt (Word lưu theo nửa điểm: 25 – 28)
+const FONT = 'Times New Roman'
+const SZ_MIN = 25
+const SZ_MAX = 28
+const FONTS_TAG = `<w:rFonts w:ascii="${FONT}" w:hAnsi="${FONT}" w:cs="${FONT}" w:eastAsia="${FONT}"/>`
+
+function enforceFont(xml: string): string {
+  return xml
+    .replace(/<w:rFonts\b[^>]*\/>/g, FONTS_TAG)
+    .replace(/<w:(sz|szCs) w:val="(\d+)"\/>/g, (_m, tag: string, v: string) => {
+      const n = Math.min(SZ_MAX, Math.max(SZ_MIN, Number(v)))
+      return `<w:${tag} w:val="${n}"/>`
+    })
+}
+
+/** Mặc định của cả văn bản (docDefaults trong styles.xml): Times New Roman 13. */
+function enforceDefaults(styles: string): string {
+  let out = enforceFont(styles)
+  out = out.replace(/<w:rPrDefault>\s*<w:rPr>([\s\S]*?)<\/w:rPr>/, (_m, inner: string) => {
+    let r = inner
+    if (!/<w:rFonts/.test(r)) r = FONTS_TAG + r
+    if (!/<w:sz /.test(r)) r += '<w:sz w:val="26"/><w:szCs w:val="26"/>'
+    return `<w:rPrDefault><w:rPr>${r}</w:rPr>`
+  })
+  if (!/<w:rPrDefault>/.test(out) && /<w:docDefaults>/.test(out))
+    out = out.replace('<w:docDefaults>', `<w:docDefaults><w:rPrDefault><w:rPr>${FONTS_TAG}<w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:rPrDefault>`)
+  return out
+}
+
 export function renderDocx(template: Buffer, data: Record<string, unknown>): Buffer {
   const zip = new PizZip(template)
   const doc = new Docxtemplater(zip, {
@@ -27,7 +56,9 @@ export function renderDocx(template: Buffer, data: Record<string, unknown>): Buf
   }
   const out = doc.getZip()
   const docXml = out.file('word/document.xml')
-  if (docXml) out.file('word/document.xml', enforceMargins(docXml.asText()))
+  if (docXml) out.file('word/document.xml', enforceFont(enforceMargins(docXml.asText())))
+  const styles = out.file('word/styles.xml')
+  if (styles) out.file('word/styles.xml', enforceDefaults(styles.asText()))
   return out.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer
 }
 

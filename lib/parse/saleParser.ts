@@ -16,6 +16,7 @@ export interface SaleInvoice {
   invoiceNumber: string
   invoiceDate: string // yyyy-mm-dd
   customer?: string
+  customerTax?: string
   saleTotal?: number // Tổng tiền theo file Sale (nếu có cột)
   lines: SaleLine[]
 }
@@ -26,30 +27,45 @@ export interface SaleParseResult {
   warnings: string[]
 }
 
-const COLS: Record<string, RegExp> = {
-  invoiceNumber: /(số|so)\s*(hóa|hoá|hoa)\s*đơn|^số\s*hđ$|^shđ$|invoice\s*no|ký\s*hiệu.*số|^số\s*chứng\s*từ/i,
-  invoiceDate: /ngày\s*(hóa|hoá|hoa)\s*đơn|ngày\s*hđ|^ngày(\s*chứng\s*từ|\s*xuất)?$|invoice\s*date/i,
-  customer: /khách\s*hàng|tên\s*kh|đơn\s*vị\s*mua|customer/i,
-  itemCode: /^mã(\s*(hàng|hh|sp|sản\s*phẩm|thuốc|vt))?$|item\s*code/i,
-  itemName: /tên\s*(hàng|sản\s*phẩm|thuốc|vật\s*tư|hh|sp)|^tên$|diễn\s*giải|item\s*name/i,
-  unit: /đvt|đơn\s*vị\s*tính|^đơn\s*vị$|unit/i,
-  quantity: /số\s*lượng|^sl$|qty|quantity/i,
-  unitPrice: /đơn\s*giá|unit\s*price|^giá$/i,
-  amount: /tổng\s*(tiền|cộng)|thành\s*tiền\s*(sau|có|gồm)\s*(thuế|vat)|thanh\s*toán|thành\s*tiền|amount/i,
+// Mỗi trường: danh sách mẫu tên cột theo thứ tự ưu tiên (file xuất từ phần mềm kế toán có rất nhiều cột na ná nhau)
+const COLS: Record<string, RegExp[]> = {
+  invoiceNumber: [/số\s*hóa\s*đơn\s*(điện\s*tử|gtgt|vat)/, /số\s*hóa\s*đơn/, /^số\s*hđ(\s*gtgt)?$/, /^shđ$/, /invoice\s*no/, /^số\s*(ct|chứng\s*từ)$/],
+  invoiceDate: [/ngày\s*hóa\s*đơn/, /^ngày\s*hđ/, /^ngày\s*(ct|chứng\s*từ|xuất|lập|bán)?$/, /invoice\s*date/, /^ngày/],
+  customer: [/^tên\s*khách\s*hàng\s*hđ$/, /^tên\s*khách(\s*hàng)?$/, /^tên\s*(đơn\s*vị|kh)$/, /đơn\s*vị\s*mua/, /^khách\s*hàng$/, /customer/],
+  customerTax: [/^mst$|mã\s*số\s*thuế/],
+  itemCode: [/^mã\s*(hàng|hh|sp|sản\s*phẩm|thuốc|vt|vật\s*tư|mặt\s*hàng)$/, /^mã$/, /item\s*code/],
+  itemName: [/^tên\s*(mặt\s*)?hàng(\s*hóa)?$/, /^tên\s*(sản\s*phẩm|thuốc|vật\s*tư|hh|sp|mặt\s*hàng)/, /tên\s*hàng/, /^tên$/, /item\s*name/, /diễn\s*giải/],
+  unit: [/^đvt$/, /đơn\s*vị\s*tính/, /^đơn\s*vị$/, /^unit$/],
+  quantity: [/^số\s*lượng(\s*(xuất|bán))?$/, /số\s*lượng/, /^sl$/, /qty|quantity/],
+  unitPrice: [/đơn\s*giá\s*(sau|có|gồm)\s*(thuế|vat)/, /đơn\s*giá/, /giá\s*bán/, /^giá$/, /unit\s*price/],
+  amount: [/phải\s*thu/, /tổng\s*(tiền|cộng)\s*(thanh\s*toán)?/, /thành\s*tiền\s*(sau|có|gồm)\s*(thuế|vat)/, /tiền\s*thanh\s*toán|^thanh\s*toán$/, /thành\s*tiền/, /doanh\s*thu/, /amount/],
 }
 
 function detectHeader(rows: unknown[][]): { index: number; map: Record<string, number> } | null {
   for (let i = 0; i < Math.min(rows.length, 30); i++) {
-    const row = rows[i].map(c => String(c ?? '').trim())
+    const row = rows[i].map(c => String(c ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase())
     const map: Record<string, number> = {}
-    for (const [field, re] of Object.entries(COLS)) {
-      // Cột "thành tiền" có thể có nhiều — lấy cột cuối cùng khớp (thường là tổng sau thuế)
-      const hits = row.map((c, j) => (re.test(c) ? j : -1)).filter(j => j >= 0 && !Object.values(map).includes(j))
-      if (hits.length) map[field] = field === 'amount' ? hits[hits.length - 1] : hits[0]
+    const used = new Set<number>()
+    for (const [field, pats] of Object.entries(COLS)) {
+      for (const re of pats) {
+        const j = row.findIndex((c, k) => c && !used.has(k) && re.test(c))
+        if (j >= 0) {
+          map[field] = j
+          used.add(j)
+          break
+        }
+      }
     }
     if (map.invoiceNumber != null && map.itemName != null && map.quantity != null) return { index: i, map }
   }
   return null
+}
+
+/** "C26TGP              43212" → "43212"; "0001234" giữ nguyên */
+export function cleanInvoiceNo(v: unknown): string {
+  const s = String(v ?? '').trim()
+  const m = s.match(/^[A-Z0-9]{1,2}\d{2}[A-Z]{1,4}[\s/-]+0*(\d+)$/i) ?? s.match(/^[A-Z0-9/-]*[A-Z][A-Z0-9/-]*\s+0*(\d{1,10})$/i)
+  return m ? m[1] : s
 }
 
 export function parseSaleFile(buf: Buffer): SaleParseResult {
@@ -69,9 +85,9 @@ export function parseSaleFile(buf: Buffer): SaleParseResult {
     for (const r of rows.slice(index + 1)) {
       const name = String(get(r, 'itemName') ?? '').trim()
       const qty = parseQty(get(r, 'quantity'))
-      if (!name || qty == null || /^tổng|^cộng/i.test(name)) continue
+      if (!name || qty == null || qty === 0 || /^tổng|^cộng/i.test(name)) continue
       // Ô gộp (merge) trong Excel: số HĐ / ngày chỉ có ở dòng đầu → kế thừa dòng trên
-      const no = String(get(r, 'invoiceNumber') ?? '').trim() || lastNo
+      const no = cleanInvoiceNo(get(r, 'invoiceNumber')) || lastNo
       const d = parseDateVN(get(r, 'invoiceDate'))
       const date = d ? isoDay(d) : lastDate
       if (!no) continue
@@ -83,7 +99,7 @@ export function parseSaleFile(buf: Buffer): SaleParseResult {
       }
       let inv = byNo.get(no)
       if (!inv) {
-        inv = { invoiceNumber: no, invoiceDate: date, customer: String(get(r, 'customer') ?? '').trim() || undefined, lines: [] }
+        inv = { invoiceNumber: no, invoiceDate: date, customer: String(get(r, 'customer') ?? '').trim() || undefined, customerTax: String(get(r, 'customerTax') ?? '').trim() || undefined, lines: [] }
         byNo.set(no, inv)
       }
       const amount = parseMoneyVN(get(r, 'amount')) ?? undefined

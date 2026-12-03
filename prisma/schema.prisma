@@ -83,6 +83,7 @@ model Contract {
   category       String? // Danh mục: thuốc, vật tư, hóa chất... (để áp quy tắc lũy kế theo danh mục)
   contractKind   String     @default("Hợp đồng kinh tế")
   packageName    String? // "Gói thầu thuốc generic"
+  openingCumulative Float? // Lũy kế đã thanh toán (hoặc đã xuất HĐ) TRƯỚC khi đưa dữ liệu Sale vào app — cộng vào Mục 6 mẫu 08A
   // Thông tin bên mua tại thời điểm ký (PL sửa đổi có thể ghi đè)
   buyerName      String?
   buyerTaxCode   String?

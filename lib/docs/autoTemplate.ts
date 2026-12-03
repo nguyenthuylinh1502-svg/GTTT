@@ -198,6 +198,28 @@ function findEdits(text: string, rules: Rule[], taken: Edit[]): Edit[] {
 
 // ─── Bảng hàng / bảng hóa đơn ───────────────────────────────────────────────
 
+/** Hàng tiêu đề lặp lại ở đầu mỗi trang (w:tblHeader), đúng thứ tự phần tử trong w:trPr. */
+function markHeader(tr: string): string {
+  if (/<w:tblHeader\b/.test(tr)) return tr
+  if (/<w:trPr>/.test(tr)) {
+    return tr.replace(/<w:trPr>([\s\S]*?)<\/w:trPr>/, (_m, inner: string) => {
+      const at = inner.search(/<w:(tblCellSpacing|jc|hidden|ins|del|trPrChange)\b/)
+      const v = at >= 0 ? inner.slice(0, at) + '<w:tblHeader/>' + inner.slice(at) : inner + '<w:tblHeader/>'
+      return `<w:trPr>${v}</w:trPr>`
+    })
+  }
+  if (/<w:tblPrEx>[\s\S]*?<\/w:tblPrEx>/.test(tr)) return tr.replace(/(<w:tblPrEx>[\s\S]*?<\/w:tblPrEx>)/, '$1<w:trPr><w:tblHeader/></w:trPr>')
+  return tr.replace(/^(<w:tr(?:\s[^>]*)?>)/, '$1<w:trPr><w:tblHeader/></w:trPr>')
+}
+
+/** Đoạn bắt đầu trang mới (trang ký) — chèn đúng vị trí trong w:pPr. */
+export function addPageBreak(p: string): string {
+  if (/<w:pageBreakBefore\b/.test(p)) return p
+  if (/<w:pPr>/.test(p)) return p.replace(/<w:pPr>(\s*<w:pStyle\b[^>]*\/>)?(\s*<w:keepNext\b[^>]*\/>)?(\s*<w:keepLines\b[^>]*\/>)?/, (m) => m + '<w:pageBreakBefore/>')
+  return p.replace(/^(<w:p(?:\s[^>]*)?>)/, '$1<w:pPr><w:pageBreakBefore/></w:pPr>')
+}
+const PAGE_BREAK_P = '<w:p><w:pPr><w:pageBreakBefore/><w:spacing w:after="0"/></w:pPr></w:p>'
+
 function colTag(h: string, docType: DocType): string {
   const n = h.toLowerCase()
   if (/^\s*(stt|tt|số\s*tt)\s*$/.test(n)) return 'stt'
@@ -264,8 +286,17 @@ function convertTable(tXml: string, docType: DocType, report: AutoResult['report
     return r
   })
   report.push({ tag: `{#${loop}}…{/${loop}}`, text: `Bảng hàng: ${1 + drop.size} dòng mẫu → 1 dòng lặp theo dữ liệu Sale (cột: ${tags.filter(Boolean).join(', ')})` })
-  let n = 0
-  return tXml.replace(/<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/g, () => newRows[n++])
+  // Hàng tiêu đề (và các hàng phía trên nó) lặp lại khi bảng sang trang
+  for (let i = 0; i <= hi; i++) newRows[i] = markHeader(newRows[i])
+  const head = tXml.slice(0, tXml.search(/<w:tr[\s>]/))
+  // BBNT: dòng "Tổng" trở đi tách thành bảng riêng ở đầu trang ký (như mẫu gốc)
+  if (docType === 'BBNT' && totalRow > 0) {
+    report.push({ tag: '(trang ký)', text: 'Trang ký bắt đầu từ dòng "Tổng" — sửa phần trên không xô lệch trang ký' })
+    const a = newRows.slice(0, totalRow).join('')
+    const b = newRows.slice(totalRow).map(r => r.replace(/<w:tblHeader\/>/g, '')).join('')
+    return head + a + '</w:tbl>' + PAGE_BREAK_P + head + b + '</w:tbl>'
+  }
+  return head + newRows.join('') + '</w:tbl>'
 }
 
 // ─── Hàm chính ──────────────────────────────────────────────────────────────
@@ -362,6 +393,7 @@ export function autoTemplate(buf: Buffer, docType: DocType, known: KnownValues =
   // 3) Lượt 2 — thay trong từng đoạn
   let i = 0
   let sec: string | null = null
+  let pageBroken = report.some(r => r.tag === '(trang ký)') || /<w:pageBreakBefore\b|<w:br w:type="page"\/>/.test(xml)
   xml = xml.replace(PARA, p => {
     const b = blockOf[i++] ?? null
     const t = paraText(p)
@@ -377,7 +409,13 @@ export function autoTemplate(buf: Buffer, docType: DocType, known: KnownValues =
     ]
     const edits = findEdits(t, rules, [])
     for (const e of edits) report.push({ tag: e.tag, text: t.slice(e.s, e.e) })
-    return applyEdits(p, edits)
+    let out = applyEdits(p, edits)
+    if (!pageBroken && ((docType === 'MAU_08A' && /^\s*8\s*[.)]/.test(t)) || (docType === 'BBNT' && /^\s*Bằng\s*chữ/iu.test(t)))) {
+      out = addPageBreak(out)
+      pageBroken = true
+      report.push({ tag: '(trang ký)', text: `Trang ký bắt đầu từ "${t.trim().slice(0, 40)}…"` })
+    }
+    return out
   })
   zip.file('word/document.xml', xml)
   return { buf: zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer, docType, report, found }

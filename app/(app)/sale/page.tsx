@@ -1,7 +1,7 @@
 'use client'
 import { Fragment, useState } from 'react'
 import { Upload, Trash2, Plus, ChevronDown, ChevronRight } from 'lucide-react'
-import { api, useApi, Alert, RefreshButton, Empty, Field, PageHeader, dmy, money } from '@/components/ui'
+import { api, useApi, Alert, MonthPicker, RefreshButton, Empty, Field, PageHeader, dmy, money } from '@/components/ui'
 
 function thisMonth() {
   const d = new Date()
@@ -48,7 +48,7 @@ function UploadTab({ hospitals, onDone }: { hospitals: any[]; onDone: () => void
     setBusy(true)
     const form = new FormData()
     form.append('file', f)
-    form.append('hospitalId', hospitalId)
+    if (hospitalId) form.append('hospitalId', hospitalId)
     if (contractId) form.append('contractId', contractId)
     try {
       setPreview(await api('/api/sales/parse', { form }))
@@ -64,7 +64,7 @@ function UploadTab({ hospitals, onDone }: { hospitals: any[]; onDone: () => void
   async function commit() {
     setError('')
     try {
-      const r = await api('/api/sales/commit', { body: { hospitalId, tempKey: preview.tempKey, invoices: preview.invoices.filter((i: any) => !i.skip), overwrite } })
+      const r = await api('/api/sales/commit', { body: { hospitalId: hospitalId || null, tempKey: preview.tempKey, invoices: preview.invoices.filter((i: any) => !i.skip), overwrite } })
       setMsg(`Đã lưu: ${r.created} hóa đơn mới, ${r.replaced} hóa đơn ghi đè, ${r.skipped} bỏ qua.`)
       setPreview(null)
       setTimeout(onDone, 1500)
@@ -77,9 +77,9 @@ function UploadTab({ hospitals, onDone }: { hospitals: any[]; onDone: () => void
   return (
     <div className="space-y-4">
       <div className="card grid grid-cols-3 gap-3 items-end">
-        <Field label="Khách hàng *">
+        <Field label="Khách hàng" hint="Để “Tự nhận”: lấy theo cột Tên khách / MST trong file">
           <select className="input" value={hospitalId} onChange={e => { setHospitalId(e.target.value); setContractId(''); setPreview(null) }}>
-            <option value="">— Chọn —</option>
+            <option value="">Tự nhận theo file</option>
             {hospitals.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
           </select>
         </Field>
@@ -89,11 +89,11 @@ function UploadTab({ hospitals, onDone }: { hospitals: any[]; onDone: () => void
             {contracts.map(c => <option key={c.id} value={c.id}>{c.contractNumber}</option>)}
           </select>
         </Field>
-        <label className={'btn-primary justify-center cursor-pointer ' + (!hospitalId || busy ? 'opacity-50 pointer-events-none' : '')}>
+        <label className={'btn-primary justify-center cursor-pointer ' + (busy ? 'opacity-50 pointer-events-none' : '')}>
           <Upload size={16} /> {busy ? 'Đang đọc…' : 'Chọn file Excel Sale'}
           <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={pick} />
         </label>
-        <p className="col-span-3 text-xs text-slate-500">File cần có dòng tiêu đề với các cột (tên cột gần đúng là được): <b>Số hóa đơn, Ngày hóa đơn, Tên hàng, Số lượng</b>; nên có thêm Mã hàng, ĐVT, Đơn giá, Thành tiền.</p>
+        <p className="col-span-3 text-xs text-slate-500">Chọn thẳng file Excel xuất từ phần mềm bán hàng — hệ thống tự nhận cột (Số hóa đơn / Ngày ct / Tên mặt hàng / Số lượng / Phải thu…), tự nhận viện, tự chọn hợp đồng theo mặt hàng, lấy đơn giá & ĐVT theo bảng giá hợp đồng.</p>
       </div>
       <Alert>{error}</Alert>
       {msg && <Alert kind="ok">{msg}</Alert>}
@@ -107,26 +107,30 @@ function UploadTab({ hospitals, onDone }: { hospitals: any[]; onDone: () => void
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-left text-xs text-slate-500 bg-slate-50">
-                <tr><th className="p-2">Lưu</th><th /><th>Số HĐ</th><th>Ngày</th><th>Hợp đồng</th><th className="text-right">Tiền theo Sale</th><th className="text-right">SL × giá danh mục</th><th>Ghi chú</th></tr>
+                <tr><th className="p-2">Lưu</th><th /><th>Số HĐ</th><th>Ngày</th><th>Khách hàng</th><th>Hợp đồng</th><th className="text-right">Tiền theo Sale</th><th className="text-right">SL × giá danh mục</th><th>Ghi chú</th></tr>
               </thead>
               <tbody>
                 {preview.invoices.map((inv: any, i: number) => (
                   <Fragment key={inv.invoiceNumber}>
                     <tr className="border-t">
-                      <td className="p-2"><input type="checkbox" checked={!inv.skip} onChange={e => setInv(i, { skip: !e.target.checked })} /></td>
+                      <td className="p-2"><input type="checkbox" checked={!inv.skip} disabled={!inv.contractId} onChange={e => setInv(i, { skip: !e.target.checked })} /></td>
                       <td><button onClick={() => setOpen({ ...open, [inv.invoiceNumber]: !open[inv.invoiceNumber] })}>{open[inv.invoiceNumber] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</button></td>
                       <td className="font-medium">{inv.invoiceNumber}</td>
                       <td>{dmy(inv.invoiceDate + 'T00:00:00')}</td>
+                      <td className="text-xs">{inv.hospitalName ?? <span className="text-red-600">{inv.customer}</span>}</td>
                       <td>
-                        <select className="input !py-1 !text-xs" value={inv.contractId} onChange={e => setInv(i, { contractId: Number(e.target.value) })}>
-                          {preview.contracts.map((c: any) => <option key={c.id} value={c.id}>{c.contractNumber}</option>)}
-                        </select>
+                        {inv.contractId ? (
+                          <select className="input !py-1 !text-xs" value={inv.contractId} onChange={e => setInv(i, { contractId: Number(e.target.value) })}>
+                            {preview.contracts.filter((c: any) => c.hospitalId === inv.hospitalId).map((c: any) => <option key={c.id} value={c.id}>{c.contractNumber}</option>)}
+                          </select>
+                        ) : <span className="text-xs text-red-600">—</span>}
                       </td>
                       <td className="text-right">
                         <input className="input !py-1 !text-xs text-right w-32" value={inv.total} onChange={e => setInv(i, { total: e.target.value })} />
                       </td>
                       <td className={'text-right ' + (Math.abs(inv.computedTotal - inv.total) >= 1 ? 'text-red-600 font-semibold' : 'text-slate-500')}>{money(inv.computedTotal)}</td>
                       <td className="text-xs space-x-1">
+                        {inv.problem && <span className="badge-red">{inv.problem}</span>}
                         {inv.exists && <span className="badge-amber">Đã có trong hệ thống</span>}
                         {inv.unmatched > 0 && <span className="badge-red">{inv.unmatched} dòng không khớp danh mục</span>}
                         {Math.abs(inv.computedTotal - inv.total) >= 1 && <span className="badge-red">Lệch tiền</span>}
@@ -134,7 +138,7 @@ function UploadTab({ hospitals, onDone }: { hospitals: any[]; onDone: () => void
                     </tr>
                     {open[inv.invoiceNumber] && (
                       <tr className="bg-slate-50">
-                        <td colSpan={8} className="p-2">
+                        <td colSpan={9} className="p-2">
                           <table className="w-full text-xs">
                             <thead className="text-slate-500 text-left"><tr><th>Tên trong file Sale</th><th>→ Tên theo danh mục</th><th>ĐVT</th><th className="text-right">SL</th><th className="text-right">Đơn giá</th><th className="text-right">Thành tiền</th></tr></thead>
                             <tbody>
@@ -188,7 +192,7 @@ function InvoicesTab({ hospitals }: { hospitals: any[] }) {
           <option value="">— Tất cả khách hàng —</option>
           {hospitals.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
         </select>
-        <input type="month" className="input max-w-[180px]" value={month} onChange={e => setMonth(e.target.value)} />
+        <MonthPicker allowEmpty value={month} onChange={setMonth} />
       </div>
       <Alert>{error}</Alert>
       <div className="card p-0 overflow-x-auto">
