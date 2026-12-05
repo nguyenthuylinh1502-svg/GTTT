@@ -14,6 +14,9 @@ export async function api<T = any>(url: string, opts: { method?: string; body?: 
     throw new Error('Phiên đăng nhập đã hết hạn')
   }
   const data = await res.json().catch(() => ({}))
+  if (!res.ok && !data.error && [502, 503, 504, 521, 522, 523, 524, 530].includes(res.status)) {
+    throw new Error(`Mất kết nối tới máy chủ (lỗi ${res.status}). Máy chủ đang khởi động lại hoặc đường link đã đổi — chờ 1 phút rồi thử lại, hoặc mở file "LINK WEB APP.txt" trong SynologyDrive để lấy link mới.`)
+  }
   if (!res.ok) throw new Error(data.error ?? `Lỗi ${res.status}`)
   return data
 }

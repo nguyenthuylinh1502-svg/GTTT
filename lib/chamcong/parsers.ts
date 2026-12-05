@@ -93,13 +93,18 @@ export function parseCallDetail(buf: Buffer, month: number, year: number): CallR
       status: col(H, /^trang thai$/),
       note: col(H, /^ghi chu$/),
       task: col(H, /^ten nhiem vu$/, /nhiem vu/),
+      kind: col(H, /^loai call$/),
     }
     for (const r of rs.slice(h + 1)) {
       const code = empCode(r[c.code])
       const at = parseDate(r[c.at])
       if (!code || !at || at.getMonth() + 1 !== month || at.getFullYear() !== year) continue
       const org = str(r[c.org]), orgCode = str(c.orgCode >= 0 ? r[c.orgCode] : ''), note = str(c.note >= 0 ? r[c.note] : ''), task = str(c.task >= 0 ? r[c.task] : '')
-      out.push({ code, name: str(r[c.name]), at, day: at.getDate(), org, orgCode, task, note, status: str(r[c.status]), ...classifyCall(org, orgCode, note, task) })
+      const cls = classifyCall(org, orgCode, note, task)
+      // File có cột "Loại call" ghi sẵn → dùng cột đó (trừ call không tính: di chuyển / thể thao / bếp ăn)
+      const lk = c.kind >= 0 ? norm(r[c.kind]) : ''
+      if (cls.kind !== 'BO' && lk) cls.kind = /^van phong/.test(lk) ? 'VP' : /^nha rieng/.test(lk) ? 'NR' : /^khach hang/.test(lk) ? 'KH' : cls.kind
+      out.push({ code, name: str(r[c.name]), at, day: at.getDate(), org, orgCode, task, note, status: str(r[c.status]), ...cls })
     }
   }
   return out

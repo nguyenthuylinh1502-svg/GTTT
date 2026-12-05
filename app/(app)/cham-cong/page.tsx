@@ -53,11 +53,12 @@ export default function ChamCongPage() {
 
   return (
     <div className="p-6 space-y-4">
-      <PageHeader title="Chấm công GP" desc="Tải file từng mục → Tính công → bấm từng ô để xem lý do / sửa tay → Duyệt → Xuất Excel theo mẫu.">
-        <MonthPicker value={ym} onChange={v => v && setYm(v)} />
-      </PageHeader>
+      <PageHeader title="Chấm công GP" desc="Bước 1: chọn kỳ chấm công → Bước 2: tải file từng mục → Tính công → bấm từng ô để xem lý do / sửa tay → Duyệt → Xuất Excel theo mẫu." />
 
-      <div className="card p-3 flex flex-wrap items-center gap-2">
+      <div className="card p-3 flex flex-wrap items-center gap-3 border-2 border-blue-200">
+        <span className="text-sm font-semibold text-slate-600">Kỳ chấm công:</span>
+        <MonthPicker value={ym} onChange={v => v && setYm(v)} />
+        <span className="px-3 py-1 rounded-lg bg-blue-600 text-white font-bold text-lg">T{month}.{year}</span>
         <span className={'px-2 py-1 rounded-lg text-xs font-semibold ' + (approved ? 'bg-green-100 text-green-800' : data.period?.computedAt ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')}>
           {approved ? `Đã duyệt${data.period?.approvedBy ? ' · ' + data.period.approvedBy : ''}${data.period?.approvedAt ? ' · ' + new Date(data.period.approvedAt).toLocaleString('vi-VN') : ''}` : data.period?.computedAt ? `Nháp · tính lúc ${new Date(data.period.computedAt).toLocaleString('vi-VN')}` : 'Chưa tính'}
         </span>
@@ -72,7 +73,7 @@ export default function ChamCongPage() {
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {data.stale && data.period?.computedAt !== undefined && data.files.length > 0 && !approved && <Alert kind="warn">File đầu vào đã thay đổi sau lần tính gần nhất — bấm <b>{data.period?.computedAt ? 'Tính lại' : 'Tính công'}</b>.</Alert>}
 
-      <InputsCard data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
+      <InputsCard key={ym} data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
       <GridCard data={data} month={month} year={year} N={N} approved={approved} reload={reload} loading={loading} />
       <RulesCard data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
     </div>
@@ -97,7 +98,7 @@ function InputsCard({ data, month, year, approved, reload, loading }: { data: Da
     try {
       const r = await api<{ files: { fileName: string; kind: string | null; info: string; note?: string; skipped?: boolean }[] }>('/api/cham-cong/files', { form: fd })
       setRes({
-        ok: r.files.filter(f => !f.skipped).map(f => `${f.fileName} → ${label(f.kind!)}${f.info ? ' (' + f.info + ')' : ''}`),
+        ok: r.files.filter(f => !f.skipped).map(f => `${f.fileName} → ${label(f.kind!)} · kỳ T${month}.${year}${f.info ? ' (' + f.info + ')' : ''}`),
         warn: r.files.filter(f => f.skipped || f.note).map(f => `${f.fileName}: ${f.note}`),
         err: '',
       })
@@ -111,7 +112,7 @@ function InputsCard({ data, month, year, approved, reload, loading }: { data: Da
 
   return (
     <div className="card p-4">
-      <CardHead title="1. Dữ liệu đầu vào" onReload={reload} loading={loading}>
+      <CardHead title={<>1. Dữ liệu đầu vào — kỳ <span className="text-blue-700">T{month}.{year}</span></>} onReload={reload} loading={loading}>
         <button className="btn-secondary !py-1" disabled={approved || !!busy} onClick={() => autoRef.current?.click()}><FileUp size={14} /> {busy === 'AUTO' ? 'Đang đọc…' : 'Tải nhiều file / .zip (tự nhận loại)'}</button>
         <input ref={autoRef} type="file" multiple className="hidden" accept=".xlsx,.xls,.xlsm,.csv,.zip" onChange={e => { upload('AUTO', e.target.files); e.target.value = '' }} />
       </CardHead>
@@ -119,7 +120,7 @@ function InputsCard({ data, month, year, approved, reload, loading }: { data: Da
         className={'border-2 border-dashed rounded-xl p-3 mb-3 text-center text-sm ' + (drag ? 'border-blue-400 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-400')}
         onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); if (!approved) upload('AUTO', e.dataTransfer.files) }}
-      >Kéo thả cả loạt file (hoặc file .zip) vào đây — app tự nhận file nào là call chi tiết, call team, nghỉ phép, KQ GP, note… theo nội dung, không cần đúng tên.</div>
+      >Kéo thả cả loạt file (hoặc file .zip) của <b>kỳ T{month}.{year}</b> vào đây — app tự nhận file nào là call chi tiết, call team, nghỉ phép, KQ GP, note… theo nội dung, không cần đúng tên.</div>
       {res.err && <Alert>{res.err}</Alert>}
       {res.ok.length > 0 && <Alert kind="ok">{res.ok.map((t, i) => <div key={i}>{t}</div>)}</Alert>}
       {res.warn.length > 0 && <Alert kind="warn">{res.warn.map((t, i) => <div key={i}>{t}</div>)}</Alert>}
@@ -408,7 +409,8 @@ function EmpModal({ row, approved, onClose, onSave }: { row: GRow; approved: boo
 // ─── 3. Quy tắc tính (riêng từng tháng) ─────────────────────────────────────
 
 const RULE_FIELDS: { k: string; label: string; type: 'num' | 'time' | 'bool' | 'list'; hint?: string }[] = [
-  { k: 'minCallsDay', label: 'Số call tối thiểu / ngày', type: 'num' },
+  { k: 'minCallsAffectsWork', label: 'Thiếu số call thì trừ công', type: 'bool', hint: 'Mặc định KHÔNG (theo bản v2): mỗi buổi có ≥1 check Đạt là tính công, số call chỉ ghi chú KPI' },
+  { k: 'minCallsDay', label: 'Số call tối thiểu / ngày (KPI)', type: 'num' },
   { k: 'minCallsSat', label: 'Số call thứ 7 (không đào tạo)', type: 'num' },
   { k: 'minCallsSpecial', label: 'Số call ngày họp nhóm / đào tạo', type: 'num' },
   { k: 'amLatest', label: 'Sáng: check trước', type: 'time' },
@@ -449,7 +451,7 @@ function RulesCard({ data, month, year, approved, reload, loading }: { data: Dat
           {msg && <Alert kind={msg.kind}>{msg.t}</Alert>}
           {!approved && <div className="flex gap-2"><button className="btn-primary" onClick={() => save()}>Lưu quy tắc</button><button className="btn-secondary" onClick={() => save(true)}><RotateCcw size={14} /> Về mặc định</button></div>}
           <div className="text-xs text-slate-500 space-y-0.5">
-            <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi thêm call chi tiết để hạ công: sáng check sau giờ quy định, chiều không có call trong khung giờ, không đủ số call/ngày (QL không cần đủ).</p>
+            <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi call chi tiết: buổi sáng cần ≥1 check Đạt (trước giờ quy định), buổi chiều cần ≥1 check trong khung giờ — có là tính công. Số call/ngày chỉ ghi chú KPI (bật ô "Thiếu số call thì trừ công" nếu muốn trừ).</p>
             <p>• Chỉ tính call &quot;Đã duyệt&quot;; call di chuyển / thể thao / bếp ăn không tính; roleplay cộng thêm call; ngày họp nhóm / đào tạo T7 đạt chỉ cần 2 call.</p>
             <p>• Chưa tự kiểm tra nơi check (họp / giao ban phải check tại VP ở tỉnh có VP; NV mới 3 ngày đầu check VP) — các ca này xem danh sách call trong ô và sửa tay.</p>
             <p>• Đơn nghỉ (Đã duyệt / Đã chỉnh sửa): nghỉ phép → P (thử việc → Ro), việc riêng có lương → R, không lương → Ro, thai sản → TS; thứ 7 tính nửa ngày (x/2, Ro/2, P/2).</p>

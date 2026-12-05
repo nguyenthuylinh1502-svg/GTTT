@@ -12,6 +12,8 @@ export const DEFAULT_RULES = {
   pmFrom: '13:00', // chiều: có call từ 13h
   pmTo: '15:00', // đến 15h
   roleplayCalls: 3, // 1 role = 3 call
+  minCallsAffectsWork: false, // v2: số call/ngày chỉ là KPI (ghi chú), công tính khi mỗi buổi có ≥1 check Đạt
+  baseOnTeam: true, // lấy call team làm nền rồi soi call chi tiết; false = chỉ xét call chi tiết
   countExpired: false, // chỉ tính call "Đã duyệt"; call "Hết hạn duyệt" mà QL đã duyệt ngoài → người chấm sửa tay từng ô
   newHireOfficeDays: 3, // NV mới: 3 ngày đầu check tại VP vẫn tính
   officeProvinces: ['Hà Nội', 'Thanh Hóa', 'Nghệ An', 'Hải Phòng'],
@@ -183,7 +185,7 @@ export function calculate(inp: EngineInput): EmpResult[] {
   }
   const trainBy = new Map(inp.trainings.map(t => [`${t.code}-${t.day}`, t]))
   const roleBy = new Map<string, number>()
-  for (const r of inp.roleplays) roleBy.set(`${r.code}-${r.day}`, (roleBy.get(`${r.code}-${r.day}`) ?? 0) + 1)
+  for (const r of inp.roleplays) if (!/khong dat/.test(norm(r.status))) roleBy.set(`${r.code}-${r.day}`, (roleBy.get(`${r.code}-${r.day}`) ?? 0) + 1)
   const teamBy = new Map(inp.team.map(t => [t.code, t]))
   const holidays = new Set(inp.team.flatMap(t => t.holidays))
   const meetBy = new Map<string, Half>()
@@ -277,7 +279,7 @@ export function calculate(inp: EngineInput): EmpResult[] {
 
       // Nền: call team; không có call team thì xét theo call
       let amOk: boolean, pmOk: boolean
-      if (team && !team.noCall) {
+      if (rules.baseOnTeam && team && !team.noCall) {
         amOk = !team.off.includes(d) && !team.pm.includes(d)
         pmOk = !team.off.includes(d) && !team.am.includes(d)
         if (sat) pmOk = false
@@ -296,7 +298,8 @@ export function calculate(inp: EngineInput): EmpResult[] {
       if (amOk && !amCalls.length && !emp.isManager) { amOk = false; why.push('Sáng không có call') }
       if (!sat && pmOk && !pmInWin && !pmLeave && !emp.isManager) { pmOk = false; why.push(pmCalls.length ? `Chiều không có call trong ${rules.pmFrom}–${rules.pmTo}` : 'Chiều không có call') }
       // Không đủ số call: bỏ buổi có ít call hơn
-      if (nCalls < need && (amOk || pmOk)) {
+      if (!rules.minCallsAffectsWork && nCalls < need && (amOk || pmOk)) why.push(`KPI: ${nCalls}/${need} call — chỉ ghi chú, không trừ công`)
+      if (rules.minCallsAffectsWork && nCalls < need && (amOk || pmOk)) {
         if (sat || !nCalls) { amOk = false; pmOk = false; why.push(`Không đủ ${need} call → không tính`) }
         else if (amOk && pmOk) {
           if (pmCalls.length > amCalls.length) amOk = false
