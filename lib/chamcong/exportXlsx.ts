@@ -3,7 +3,7 @@
 // file mở ở đâu cũng thấy số, và tháng sau tải lại làm "bảng tháng trước" được.
 import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
-import type { GridRow } from './service'
+import { cellReason, needsNote, type GridDay, type GridRow } from './service'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 export function colName(i: number): string {
@@ -98,6 +98,8 @@ function templateTexts(tpl: Buffer | null): Record<string, string> {
 export function buildAttendanceXlsx(grid: GridRow[], month: number, year: number, template: Buffer | null, place = ''): Buffer {
   const N = new Date(year, month, 0).getDate()
   const rowsXml: string[] = []
+  const notes: { ref: string; row0: number; col0: number; text: string }[] = []
+  const detail: { code: string; name: string; group: string; d: number; c: GridDay; text: string }[] = []
   const merges: string[] = []
   let cells: string[] = []
   const cur = { r: 0 }
@@ -167,6 +169,11 @@ export function buildAttendanceXlsx(grid: GridRow[], month: number, year: number
       const s = color ?? (isSun(d) ? S.sun : S.day)
       if (cell?.v) str(c, cell.v, s)
       else blank(c, s)
+      if (needsNote(cell)) {
+        const text = cellReason(cell)
+        notes.push({ ref: `${c}${r}`, row0: r - 1, col0: 1 + d, text })
+        detail.push({ code: g.code, name: g.name, group: g.group, d, c: cell, text })
+      }
     }
     const v: Record<string, number> = {
       AH: g.sum.Tong, AI: g.sum.TG, AJ: g.sum.P, AK: g.sum.ONL, AL: g.sum.CL, AM: g.sum.X, AN: g.sum.Ro, AO: g.sum.R, AP: g.sum.L, AQ: g.sum.T, AR: g.sum.CT, AS: g.sum.TS, AT: g.sum.O,
@@ -197,14 +204,14 @@ export function buildAttendanceXlsx(grid: GridRow[], month: number, year: number
   endRow()
   r += 2
   // Ghi chú ký hiệu
-  const notes: [string, string, string][] = [
+  const legend: [string, string, string][] = [
     ['Ghi chú:', '- P/B: Phép/Bù,', 'L/T: Lễ/Tết,'],
     ['- Tổng: Tổng thời gian được tính lương (bao gồm: P, B, L, T, R, H)', '- Ro: Nghỉ không lương', 'R: nghỉ việc riêng có hưởng lương'],
     ['- TG: Ngày công thời gian bao gồm ngày làm việc (x),', '- H: Đi học', 'x/2, Ro/2, P/2: thứ 7 nửa ngày'],
     ['- TS: Nghỉ thai sản', '- ONL: làm online', 'CT: công tác'],
     ['- Ô, Cô: Nghỉ ốm, con ốm', '', ''],
   ]
-  for (const [a, b, c] of notes) { startRow(r); str('B', a, S.italic); if (b) str('J', b, S.italic); if (c) str('Q', c, S.italic); endRow(); r++ }
+  for (const [a, b, c] of legend) { startRow(r); str('B', a, S.italic); if (b) str('J', b, S.italic); if (c) str('Q', c, S.italic); endRow(); r++ }
   r++
   startRow(r); str('AH', `${place ? place + ', ' : ''}Ngày ..... tháng ..... năm ${year}`, S.italic); endRow(); r++
   startRow(r); str('B', 'Trưởng đơn vị', S.sign); str('I', 'Phòng TCHC', S.sign); str('U', 'Giám đốc chi nhánh', S.sign); str('AI', 'Người lập', S.sign); endRow()
@@ -228,19 +235,67 @@ export function buildAttendanceXlsx(grid: GridRow[], month: number, year: number
 <sheetData>${rowsXml.join('')}</sheetData>
 <mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells>
 <pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${notes.length ? '<legacyDrawing r:id="rId1"/>' : ''}
+</worksheet>`
+
+  // Sheet 2 "Lý do": mọi ô không đủ công / đã sửa tay / có call hết hạn duyệt
+  const dRows: string[] = []
+  const head = ['Mã NV', 'Tên NV', 'Nhóm', 'Ngày', 'Thứ', 'Ký hiệu', 'Máy tính', 'Sửa tay', 'Lý do']
+  const dc = (ci: number, rr: number) => `${colName(ci)}${rr}`
+  const istr = (ref: string, v: string, st: number) => `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`
+  dRows.push(`<row r="1">${head.map((h, ci) => istr(dc(ci, 1), h, S.head)).join('')}</row>`)
+  detail.forEach((x, k) => {
+    const rr = k + 2
+    const wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(year, month - 1, x.d).getDay()]
+    const vals = [x.code, x.name, x.group, `${String(x.d).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`, wd, x.c.v || '∅', x.c.auto || '∅', x.c.edited ? 'Có' : '', x.text]
+    dRows.push(`<row r="${rr}">${vals.map((v, ci) => istr(dc(ci, rr), v, ci === 8 ? S.note : ci <= 2 ? S.name : S.day)).join('')}</row>`)
+  })
+  const lastD = detail.length + 1
+  const sheet2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<dimension ref="A1:I${lastD}"/>
+<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="18"/>
+<cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="26" customWidth="1"/><col min="3" max="3" width="30" customWidth="1"/><col min="4" max="4" width="12" customWidth="1"/><col min="5" max="5" width="6" customWidth="1"/><col min="6" max="7" width="9" customWidth="1"/><col min="8" max="8" width="8" customWidth="1"/><col min="9" max="9" width="80" customWidth="1"/></cols>
+<sheetData>${dRows.join('')}</sheetData>
+<autoFilter ref="A1:I${lastD}"/>
+<pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
 <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`
 
+  // Comment (ghi chú) trong ô — cần comments1.xml + vmlDrawing1.vml
+  const comments = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>Chấm công GP</author></authors><commentList>${notes.map(n =>
+    `<comment ref="${n.ref}" authorId="0"><text><r><rPr><b/><sz val="9"/><color indexed="81"/><rFont val="Tahoma"/><family val="2"/></rPr><t xml:space="preserve">Chấm công GP:
+</t></r><r><rPr><sz val="9"/><color indexed="81"/><rFont val="Tahoma"/><family val="2"/></rPr><t xml:space="preserve">${esc(n.text)}</t></r></text></comment>`).join('')}</commentList></comments>`
+  const blocks = Math.ceil((notes.length + 1) / 1024)
+  const vml = `<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="${Array.from({ length: blocks }, (_, k) => k + 1).join(',')}"/></o:shapelayout>
+<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>
+${notes.map((n, k) => {
+    const lines = n.text.split('\n').reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 40)), 1)
+    return `<v:shape id="_x0000_s${1025 + k}" type="#_x0000_t202" style="position:absolute;margin-left:60pt;margin-top:2pt;width:200pt;height:${14 * lines + 10}pt;z-index:${k + 1};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox><x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${n.col0 + 1}, 15, ${Math.max(0, n.row0 - 1)}, 2, ${n.col0 + 6}, 15, ${n.row0 + lines + 1}, 4</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>${n.row0}</x:Row><x:Column>${n.col0}</x:Column></x:ClientData></v:shape>`
+  }).join('\n')}
+</xml>`
+
+  const s1 = `T${month}.${String(year).slice(2)}`
   const zip = new PizZip()
   zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`)
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${notes.length ? '<Override PartName="/xl/comments1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>' : ''}</Types>`)
   zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`)
   zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="T${month}.${String(year).slice(2)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'T${month}.${String(year).slice(2)}'!$A$1:$AZ$${r}</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`)
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="${s1}" sheetId="1" r:id="rId1"/><sheet name="Lý do" sheetId="2" r:id="rId3"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">'Lý do'!$A$1:$I$${lastD}</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">'${s1}'!$A$1:$AZ$${r}</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`)
   zip.file('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`)
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`)
   zip.file('xl/styles.xml', STYLES)
   zip.file('xl/worksheets/sheet1.xml', sheet)
+  zip.file('xl/worksheets/sheet2.xml', sheet2)
+  if (notes.length) {
+    zip.file('xl/worksheets/_rels/sheet1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.xml"/></Relationships>`)
+    zip.file('xl/comments1.xml', comments)
+    zip.file('xl/drawings/vmlDrawing1.vml', vml)
+  }
   return zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer
 }

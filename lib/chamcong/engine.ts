@@ -282,6 +282,11 @@ export function calculate(inp: EngineInput): EmpResult[] {
       if (rules.baseOnTeam && team && !team.noCall) {
         amOk = !team.off.includes(d) && !team.pm.includes(d)
         pmOk = !team.off.includes(d) && !team.am.includes(d)
+        if (!amLeave && !pmLeave) {
+          if (team.off.includes(d)) why.push('Call team ghi nghỉ')
+          else if (!amOk) why.push('Call team ghi nghỉ sáng')
+          else if (!pmOk && !sat) why.push('Call team ghi nghỉ chiều')
+        }
         if (sat) pmOk = false
       } else {
         amOk = amCalls.some(presence)

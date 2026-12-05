@@ -225,7 +225,22 @@ export const COLOR_OPTIONS: { v: string; label: string }[] = [
   { v: '808080', label: 'Chưa vào làm / đã nghỉ (xám)' },
 ]
 
-export interface GridDay { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string }
+export interface GridDay { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; why?: string[]; note?: string }
+
+// Dòng lý do đưa vào comment (bỏ các dòng chỉ mang tính thông tin)
+const SHOW = /^(Call team|Sáng |Chiều |Không đủ|Đào tạo|Đơn |Điểm danh|Thai sản|Ngày nghỉ lễ|⚠|\d+ call bị hủy|Không có trong file call team|Chưa vào làm|Đã nghỉ việc|Đơn nghỉ việc)/
+
+/** Lý do ngắn gọn của 1 ô (giống comment người chấm hay ghi: "sáng k có call", "k có call 13-15h"...) */
+export function cellReason(c: GridDay): string {
+  const lines: string[] = []
+  if (c.edited) lines.push(`Sửa tay: máy ${c.auto || '∅'} → ${c.v || '∅'}${c.reason ? ' — ' + c.reason : ''}`)
+  for (const w of c.why ?? []) if (SHOW.test(w)) lines.push(w.replace(/ — nếu quản lý.*$/, '').replace(/^⚠ /, ''))
+  const cnt = (c.why ?? []).find(w => /^\d+ call \(sáng/.test(w))
+  if (cnt) lines.push(/^0 call/.test(cnt) ? 'Không có call đã duyệt' : cnt.replace(/ — cần .*$/, ''))
+  return lines.join('\n') || 'Không có call'
+}
+export const needsNote = (c: GridDay | null | undefined): c is GridDay => !!c && (c.v.includes('Ro') || c.edited || !!c.flag)
+
 export interface GridRow {
   code: string; name: string; group: string; position: string; isManager: boolean
   status: string; autoStatus: string
@@ -237,7 +252,8 @@ export interface GridRow {
 
 type PeriodWithOv = { result: string | null; overrides: { code: string; field: string; value: string; reason: string | null }[]; month: number; year: number }
 
-export function buildGrid(p: PeriodWithOv): GridRow[] {
+/** withWhy: kèm lý do từng ô (dùng khi xuất Excel ghi comment) */
+export function buildGrid(p: PeriodWithOv, withWhy = false): GridRow[] {
   if (!p.result) return []
   const r: StoredResult = JSON.parse(p.result)
   const ov = new Map<string, Map<string, { value: string; reason: string | null }>>()
@@ -251,11 +267,14 @@ export function buildGrid(p: PeriodWithOv): GridRow[] {
       if (!c) return null
       const d = i + 1
       const ev = o.get(`d${d}`), ec = o.get(`color:d${d}`)
-      return {
+      const g: GridDay = {
         v: ev ? ev.value : c.v, auto: c.v, color: ec ? ec.value : c.color ?? '', autoColor: c.color ?? '',
         edited: !!ev || !!ec, reason: ev?.reason ?? ec?.reason ?? undefined,
-        flag: !ev && c.why.some(w => w.startsWith('⚠')), calls: c.calls, team: c.team,
+        flag: !ev && c.why.some(w => w.startsWith('⚠')), calls: c.calls, team: c.team, why: c.why,
       }
+      if (needsNote(g)) g.note = cellReason(g) // lý do ngắn (hiện khi rê chuột / comment Excel)
+      if (!withWhy) delete g.why
+      return g
     })
     const num = (f: string, def: number) => { const v = o.get(f)?.value; return v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : def }
     const sum = summarize(gd.map(x => x?.v))

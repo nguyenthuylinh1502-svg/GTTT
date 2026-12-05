@@ -12,7 +12,7 @@ export const GET = handle(async (req: Request) => {
   const { month, year } = monthYear(new URL(req.url).searchParams)
   const p = await prisma.ccPeriod.findUnique({ where: { year_month: { year, month } }, include: { overrides: true } })
   if (!p?.result) throw new HttpError(400, 'Chưa tính công tháng này')
-  const grid = buildGrid(p)
+  const grid = buildGrid(p, true)
   const tpl = await loadTemplate(p.id, month, year)
   const buf = buildAttendanceXlsx(grid, month, year, tpl)
   const name = `Bảng chấm công GP T${month}.${String(year).slice(2)}${p.status === 'approved' ? '' : ' (nháp)'}.xlsx`

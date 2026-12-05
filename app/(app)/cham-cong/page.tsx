@@ -6,7 +6,7 @@ import { api, useApi, PageHeader, CardHead, Alert, Empty, Modal, MonthPicker } f
 
 type Slot = { kind: string; label: string; hint: string; required?: boolean }
 type FileRow = { id: number; kind: string; fileName: string; size: number; info: string | null; uploadedBy: string | null; createdAt: string }
-type GDay = { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string }
+type GDay = { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; note?: string }
 type Sum = { X: number; P: number; ONL: number; CL: number; Ro: number; R: number; L: number; T: number; CT: number; TS: number; O: number; TG: number; Tong: number; unknown: string[] }
 type GRow = { code: string; name: string; group: string; position: string; isManager: boolean; status: string; autoStatus: string; days: (GDay | null)[]; sum: Sum; phepThang: number; phepTonTruoc: number; phepTong: number; phepTonSau: number; note: string; edited: string[]; hidden: boolean }
 type Rules = Record<string, any>
@@ -269,7 +269,7 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
                     const bad = g.sum.unknown.includes(c.v)
                     return (
                       <td key={d} onClick={() => clickDay(g, d)} style={{ background: bg, color: c.color === '808080' ? '#fff' : undefined }}
-                        title={`${c.edited ? `Đã sửa tay (máy: ${c.auto || '∅'})${c.reason ? ' — ' + c.reason : ''}\n` : ''}${c.team ? 'Call team: ' + c.team + '\n' : ''}${c.calls} call tính công${c.flag ? '\n⚠ Có call hết hạn duyệt chưa tính' : ''}`}
+                        title={c.note ? `${c.v || '∅'} — lý do:\n${c.note}` : `${c.team ? 'Call team: ' + c.team + '\n' : ''}${c.calls} call tính công`}
                         className={'relative text-center px-1 py-0.5 border-b border-r cursor-pointer hover:outline hover:outline-2 hover:outline-blue-500 whitespace-nowrap ' + (dow(d) === 6 && !bg ? 'bg-slate-50 ' : '') + (bad ? 'text-red-600 font-bold ' : '') + (c.v !== 'x' && c.v !== 'x/2' && c.v ? 'font-semibold ' : '')}>
                         {c.v}
                         {c.edited && <span className="absolute top-0 right-0 w-0 h-0 border-t-[6px] border-l-[6px] border-t-red-500 border-l-transparent" />}
@@ -287,7 +287,7 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
         </div>
         <p className="text-xs text-slate-500 mt-2">
           Màu: <span className="px-1" style={{ background: '#FBE5D6' }}>họp sáng</span> <span className="px-1" style={{ background: '#DEEBF7' }}>họp chiều</span> <span className="px-1" style={{ background: '#FFF2CC' }}>họp cả ngày</span> <span className="px-1 text-white" style={{ background: '#808080' }}>chưa vào làm / đã nghỉ</span> ·
-          góc đỏ = ô đã sửa tay · góc cam = có call &quot;hết hạn duyệt&quot; chưa tính (nếu QL đã duyệt ngoài thì sửa ô). Mọi thay đổi lưu ngay; tính lại vẫn giữ ô đã sửa.
+          góc đỏ = ô đã sửa tay · góc cam = có call &quot;hết hạn duyệt&quot; chưa tính (nếu QL đã duyệt ngoài thì sửa ô). Rê chuột vào ô Ro / x/Ro / Ro/x để xem lý do — khi xuất Excel lý do nằm trong comment của ô và sheet &quot;Lý do&quot;. Mọi thay đổi lưu ngay; tính lại vẫn giữ ô đã sửa.
         </p>
       </>)}
       {cell && <CellModal data={data} month={month} year={year} row={cell.row} day={cell.day} approved={approved} onClose={() => setCell(null)} onSave={async (ch, reason) => { await save(cell.row.code, ch, reason); setCell(null) }} />}
