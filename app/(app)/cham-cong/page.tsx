@@ -415,10 +415,7 @@ const RULE_FIELDS: { k: string; label: string; type: 'num' | 'time' | 'bool' | '
   { k: 'pmFrom', label: 'Chiều: check từ', type: 'time' },
   { k: 'pmTo', label: 'Chiều: check đến', type: 'time' },
   { k: 'roleplayCalls', label: '1 roleplay = số call', type: 'num' },
-  { k: 'newHireOfficeDays', label: 'NV mới: số ngày đầu được check VP', type: 'num' },
   { k: 'countExpired', label: 'Tự tính call "Hết hạn duyệt"', type: 'bool', hint: 'Mặc định KHÔNG — chỉ tính call Đã duyệt; ca QL duyệt ngoài thì sửa tay từng ô' },
-  { k: 'officeProvinces', label: 'Tỉnh có văn phòng', type: 'list', hint: 'Cách nhau dấu phẩy' },
-  { k: 'homeMeetingGroups', label: 'Nhóm được họp / giao ban tại nhà', type: 'list', hint: 'Tên trưởng nhóm, cách nhau dấu phẩy' },
 ]
 
 function RulesCard({ data, month, year, approved, reload, loading }: { data: Data; month: number; year: number; approved: boolean; reload: () => void; loading: boolean }) {
@@ -454,6 +451,7 @@ function RulesCard({ data, month, year, approved, reload, loading }: { data: Dat
           <div className="text-xs text-slate-500 space-y-0.5">
             <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi thêm call chi tiết để hạ công: sáng check sau giờ quy định, chiều không có call trong khung giờ, không đủ số call/ngày (QL không cần đủ).</p>
             <p>• Chỉ tính call &quot;Đã duyệt&quot;; call di chuyển / thể thao / bếp ăn không tính; roleplay cộng thêm call; ngày họp nhóm / đào tạo T7 đạt chỉ cần 2 call.</p>
+            <p>• Chưa tự kiểm tra nơi check (họp / giao ban phải check tại VP ở tỉnh có VP; NV mới 3 ngày đầu check VP) — các ca này xem danh sách call trong ô và sửa tay.</p>
             <p>• Đơn nghỉ (Đã duyệt / Đã chỉnh sửa): nghỉ phép → P (thử việc → Ro), việc riêng có lương → R, không lương → Ro, thai sản → TS; thứ 7 tính nửa ngày (x/2, Ro/2, P/2).</p>
           </div>
         </div>
