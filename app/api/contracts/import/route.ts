@@ -1,3 +1,4 @@
+import { backupIfStale } from '@/lib/backup'
 // Tải lên 1 hoặc nhiều file HĐ / bảng giá / phụ lục (.pdf .docx .doc .xlsx .xls) → tự đọc & lưu luôn.
 import { NextResponse } from 'next/server'
 import { handle, HttpError, requireUser } from '@/lib/auth'
@@ -7,6 +8,7 @@ import { num } from '@/lib/upload'
 
 export const POST = handle(async (req: Request) => {
   const me = await requireUser('HOP_DONG', 'edit')
+  await backupIfStale(6, 'truoc-nhap').catch(() => null) // giữ 1 bản an toàn trước khi ghi nhiều dữ liệu
   const form = await req.formData()
   const files: { name: string; buf: Buffer }[] = []
   for (const f of form.getAll('files')) {

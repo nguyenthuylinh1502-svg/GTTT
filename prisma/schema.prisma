@@ -260,3 +260,52 @@ model GeneratedDocument {
 
   @@index([hospitalId, docType, period])
 }
+
+// ─── Chấm công GP ─────────────────────────────────────────────────────────
+model CcPeriod {
+  id         Int          @id @default(autoincrement())
+  month      Int
+  year       Int
+  rules      String       @default("{}") // tham số quy tắc riêng của tháng (JSON)
+  result     String?      // kết quả máy tính gần nhất (JSON)
+  computedAt DateTime?
+  status     String       @default("draft") // draft | approved
+  approvedAt DateTime?
+  approvedBy String?
+  files      CcFile[]
+  overrides  CcOverride[]
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@unique([year, month])
+}
+
+model CcFile {
+  id         Int      @id @default(autoincrement())
+  periodId   Int
+  period     CcPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  kind       String   // CALL_DETAIL | CALL_TEAM | LEAVE | NOTE | KQGP | ROSTER | PREV_SHEET
+  fileName   String
+  fileKey    String
+  size       Int
+  info       String?  // tóm tắt đọc được (số dòng...)
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+
+  @@index([periodId, kind])
+}
+
+// Ô sửa tay: field = d1..d31 (ô ngày) | phepThang | phepTonTruoc | status | note | color:dN
+model CcOverride {
+  id        Int      @id @default(autoincrement())
+  periodId  Int
+  period    CcPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  code      String
+  field     String
+  value     String
+  reason    String?
+  by        String?
+  updatedAt DateTime @updatedAt
+
+  @@unique([periodId, code, field])
+}

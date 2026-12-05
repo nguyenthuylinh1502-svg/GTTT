@@ -6,6 +6,7 @@ export const MODULES = {
   SINH_MAU:   'Sinh mẫu 08A / BBNT',
   KHO_FILE:   'Kho file đã sinh',
   QUY_TAC:    'Quy tắc lũy kế & Mẫu riêng',
+  CHAM_CONG:  'Chấm công GP',
 } as const
 
 export type ModuleKey = keyof typeof MODULES

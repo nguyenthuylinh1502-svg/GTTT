@@ -1,3 +1,4 @@
+import { backupIfStale } from '@/lib/backup'
 // Bước 2: lưu các hóa đơn người dùng đã xác nhận.
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
@@ -6,6 +7,7 @@ import { commitTemp, day, num, str } from '@/lib/upload'
 
 export const POST = handle(async (req: Request) => {
   const me = await requireUser('SALE', 'edit')
+  await backupIfStale(6, 'truoc-nhap').catch(() => null) // giữ 1 bản an toàn trước khi ghi nhiều dữ liệu
   const b = await req.json()
   const list: any[] = Array.isArray(b.invoices) ? b.invoices : []
   if (!list.length) throw new HttpError(400, 'Không có hóa đơn nào để lưu')

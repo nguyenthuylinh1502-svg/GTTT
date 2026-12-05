@@ -1,0 +1,354 @@
+// Đọc các file đầu vào chấm công GP. Nhận loại file theo NỘI DUNG (tiêu đề cột / tên sheet), không phụ thuộc tên file.
+import type { WorkBook } from 'xlsx'
+import { col, dayList, empCode, findHeader, norm, parseDate, readBook, rows, str, type Row } from './xl'
+
+export type FileKind = 'CALL_DETAIL' | 'CALL_TEAM' | 'LEAVE' | 'NOTE' | 'KQGP' | 'ROSTER' | 'PREV_SHEET'
+export const KIND_LABEL: Record<FileKind, string> = {
+  CALL_DETAIL: 'Call chi tiết (Báo cáo call nhân viên)',
+  CALL_TEAM: 'Call team / Chấm công app (TCKH)',
+  LEAVE: 'Đăng ký lịch làm việc / nghỉ phép',
+  NOTE: 'Note nhân sự KDHN',
+  KQGP: 'Kết quả GP (họp nhóm, điểm danh T7, roleplay)',
+  ROSTER: 'Thông tin nhân sự / địa chỉ nhà riêng',
+  PREV_SHEET: 'Bảng chấm công (tháng trước / mẫu)',
+}
+
+export type CallKind = 'KH' | 'VP' | 'NR' | 'BO'
+export interface CallRec { code: string; name: string; at: Date; day: number; org: string; orgCode: string; task: string; note: string; status: string; kind: CallKind; why?: string }
+export interface TeamRec { code: string; name: string; position: string; group: string; am: number[]; pm: number[]; off: number[]; holidays: number[]; noCall: boolean }
+export type Half = 'AM' | 'PM' | 'FULL'
+export interface LeaveRec { id: string; code: string; name: string; group: string; type: string; day: number; half: Half; status: string; reason: string }
+export interface NoteData {
+  newHires: { code: string; name: string; date: Date | null }[]
+  tvLai: { code: string; name: string; date: Date | null }[]
+  maternity: { code: string; name: string; date: Date | null; note: string }[]
+  official: { code: string; name: string; date: Date | null }[]
+  quits: { code: string; name: string; date: Date | null }[]
+}
+export interface Meeting { group: string; key: string; day: number; half: Half }
+export interface Training { code: string; name: string; day: number; result: string }
+export interface Roleplay { code: string; name: string; day: number; status: string }
+export interface RosterRec { code: string; name: string; status?: string; province?: string; address?: string }
+export interface PrevEmp { code: string; name: string; order: number; status: string; phepThang: number | null; phepTonTruoc: number | null; phepTonSau: number | null; days: string[] }
+export interface PrevSheet { month: number; year: number; employees: PrevEmp[] }
+
+// ─── Nhận loại file ───────────────────────────────────────────────────────────
+
+function headerOf(wb: WorkBook, pats: RegExp[], minHits: number) {
+  for (const n of wb.SheetNames) {
+    const rs = rows(wb.Sheets[n])
+    const h = findHeader(rs, pats, minHits)
+    if (h >= 0) return { sheet: n, rs, h }
+  }
+  return null
+}
+
+export function detectKinds(buf: Buffer): FileKind[] {
+  let wb: WorkBook
+  try { wb = readBook(buf) } catch { return [] }
+  const kinds: FileKind[] = []
+  const names = wb.SheetNames.map(norm)
+  if (headerOf(wb, [/thoi gian check ?in/, /ma nhan vien/, /ten to chuc/, /trang thai/], 3)) kinds.push('CALL_DETAIL')
+  if (headerOf(wb, [/ngay lam buoi sang/, /ngay lam buoi chieu/, /ngay nghi/, /ma nhan vien/], 3)) kinds.push('CALL_TEAM')
+  if (headerOf(wb, [/ma phieu/, /loai nghi/, /so buoi nghi/, /ngay nghi/], 3)) kinds.push('LEAVE')
+  if (names.some(n => /hop nhom|diem danh|role ?play|^role/.test(n))) kinds.push('KQGP')
+  const first = rows(wb.Sheets[wb.SheetNames[0]]).slice(0, 12).flat().map(norm).join(' | ')
+  if (/bang cham cong/.test(first) && /ma nv/.test(first)) kinds.push('PREV_SHEET')
+  const all = wb.SheetNames.flatMap(n => rows(wb.Sheets[n]).slice(0, 120).map(r => norm(r[0]))).join(' | ')
+  if (!kinds.length && /thu viec lai/.test(all) && /(thai san|nghi viec|nhan vien moi)/.test(all)) kinds.push('NOTE')
+  if (!kinds.length && headerOf(wb, [/^ma nv$|ma nhan vien/, /ten nv|ho va ten|ho ten/], 2)) kinds.push('ROSTER')
+  return kinds
+}
+
+// ─── Call chi tiết ────────────────────────────────────────────────────────────
+
+/** Từ khóa nhận call tại văn phòng công ty (cấu hình CC_OFFICE_KEYWORDS trong .env, cách nhau dấu phẩy; "^abc" = bắt đầu bằng abc) */
+const officeKeywords = () => (process.env.CC_OFFICE_KEYWORDS || '^van phong').split(',').map(k => norm(k)).filter(Boolean)
+
+/** Phân loại call: KH (khách hàng) | VP (văn phòng công ty) | NR (nhà riêng) | BO (không tính: di chuyển, thể thao, bếp ăn) */
+export function classifyCall(org: string, orgCode: string, note: string, task: string): { kind: CallKind; why?: string } {
+  const o = norm(org), n = norm(note), t = norm(task)
+  if (/di chuyen/.test(n)) return { kind: 'BO', why: 'Di chuyển' }
+  if (/the thao/.test(o + ' ' + n + ' ' + t)) return { kind: 'BO', why: 'Thể thao' }
+  if (/bep an/.test(o + ' ' + n + ' ' + t)) return { kind: 'BO', why: 'Bếp ăn' }
+  if (/rieng/.test(o)) return { kind: 'NR' }
+  if (/^vp/i.test(orgCode) || officeKeywords().some(k => (k.startsWith('^') ? o.startsWith(k.slice(1)) : o.includes(k)))) return { kind: 'VP' }
+  return { kind: 'KH' }
+}
+
+export function parseCallDetail(buf: Buffer, month: number, year: number): CallRec[] {
+  const wb = readBook(buf)
+  const out: CallRec[] = []
+  for (const n of wb.SheetNames) {
+    const rs = rows(wb.Sheets[n])
+    const h = findHeader(rs, [/thoi gian check ?in/, /ma nhan vien/, /ten to chuc/, /trang thai/], 3)
+    if (h < 0) continue
+    const H = rs[h]
+    const c = {
+      code: col(H, /^ma nhan vien$/, /ma nhan vien/, /^ma nv$/),
+      name: col(H, /^ten nhan vien$/, /ten nhan vien/),
+      org: col(H, /^ten to chuc$/, /ten to chuc/),
+      orgCode: col(H, /^ma to chuc$/),
+      at: col(H, /^thoi gian check ?in$/, /thoi gian check ?in/),
+      status: col(H, /^trang thai$/),
+      note: col(H, /^ghi chu$/),
+      task: col(H, /^ten nhiem vu$/, /nhiem vu/),
+    }
+    for (const r of rs.slice(h + 1)) {
+      const code = empCode(r[c.code])
+      const at = parseDate(r[c.at])
+      if (!code || !at || at.getMonth() + 1 !== month || at.getFullYear() !== year) continue
+      const org = str(r[c.org]), orgCode = str(c.orgCode >= 0 ? r[c.orgCode] : ''), note = str(c.note >= 0 ? r[c.note] : ''), task = str(c.task >= 0 ? r[c.task] : '')
+      out.push({ code, name: str(r[c.name]), at, day: at.getDate(), org, orgCode, task, note, status: str(r[c.status]), ...classifyCall(org, orgCode, note, task) })
+    }
+  }
+  return out
+}
+
+// ─── Call team (app TCKH) ─────────────────────────────────────────────────────
+
+export function parseCallTeam(buf: Buffer, month: number): TeamRec[] {
+  const wb = readBook(buf)
+  const out: TeamRec[] = []
+  for (const n of wb.SheetNames) {
+    const rs = rows(wb.Sheets[n])
+    const h = findHeader(rs, [/ngay lam buoi sang/, /ngay lam buoi chieu/, /ngay nghi/, /ma nhan vien/], 3)
+    if (h < 0) continue
+    const H = rs[h]
+    const c = {
+      code: col(H, /^ma nhan vien$/), name: col(H, /^ten nhan vien$/), pos: col(H, /^vi tri$/), group: col(H, /^nhom$/),
+      am: col(H, /^ngay lam buoi sang$/), pm: col(H, /^ngay lam buoi chieu$/), off: col(H, /^ngay nghi$/), hol: col(H, /nghi le/),
+    }
+    for (const r of rs.slice(h + 1)) {
+      const code = empCode(r[c.code])
+      if (!code) continue
+      const offRaw = str(r[c.off])
+      out.push({
+        code, name: str(r[c.name]), position: str(r[c.pos]), group: str(r[c.group]),
+        am: dayList(r[c.am], month), pm: dayList(r[c.pm], month), off: dayList(offRaw, month),
+        holidays: c.hol >= 0 ? dayList(r[c.hol], month) : [], noCall: /chua thuc hien call/.test(norm(offRaw)),
+      })
+    }
+  }
+  return out
+}
+
+// ─── Đăng ký lịch làm việc / nghỉ phép ───────────────────────────────────────
+
+export function parseLeaves(buf: Buffer, month: number, year: number): LeaveRec[] {
+  const wb = readBook(buf)
+  const seen = new Map<string, LeaveRec>()
+  for (const n of wb.SheetNames) {
+    const rs = rows(wb.Sheets[n])
+    const h = findHeader(rs, [/ma phieu/, /loai nghi/, /so buoi nghi/, /ngay nghi/], 3)
+    if (h < 0) continue
+    const H = rs[h]
+    const c = {
+      id: col(H, /^ma phieu$/), group: col(H, /^nhom$/), code: col(H, /^ma nhan vien$/), name: col(H, /^nhan vien$/),
+      type: col(H, /^loai$/), date: col(H, /^ngay nghi$/), half: col(H, /^loai nghi$/), reason: col(H, /^ly do$/), status: col(H, /^trang thai$/), start: col(H, /^bat dau$/),
+    }
+    for (const r of rs.slice(h + 1)) {
+      const code = empCode(r[c.code])
+      const d = parseDate(r[c.date]) ?? parseDate(r[c.start])
+      if (!code || !d || d.getMonth() + 1 !== month || d.getFullYear() !== year) continue
+      const hv = norm(r[c.half])
+      const rec: LeaveRec = {
+        id: `${str(r[c.id]) || code + '-' + norm(r[c.type])}-${d.getDate()}-${norm(r[c.half])}`, code, name: str(r[c.name]), group: str(r[c.group]),
+        type: str(r[c.type]), day: d.getDate(), half: /sang/.test(hv) ? 'AM' : /chieu/.test(hv) ? 'PM' : 'FULL',
+        status: str(r[c.status]), reason: str(c.reason >= 0 ? r[c.reason] : ''),
+      }
+      seen.set(rec.id, rec)
+    }
+  }
+  return [...seen.values()]
+}
+
+// ─── Note KDHN ────────────────────────────────────────────────────────────────
+
+export function parseNote(buf: Buffer): NoteData {
+  const wb = readBook(buf)
+  const out: NoteData = { newHires: [], tvLai: [], maternity: [], official: [], quits: [] }
+  for (const n of wb.SheetNames) {
+    let sec: keyof NoteData | null = null
+    for (const r of rows(wb.Sheets[n])) {
+      const a = norm(r[0])
+      const code = empCode(r[1])
+      if (a && !/^\d+$/.test(a) && !/^\d{3,}$/.test(code)) {
+        sec = /nhan vien moi/.test(a) ? 'newHires' : /thu viec lai/.test(a) ? 'tvLai' : /thai san/.test(a) ? 'maternity' : /chinh thuc/.test(a) ? 'official' : /nghi viec/.test(a) ? 'quits' : a === 'stt' ? sec : null
+        continue
+      }
+      if (!sec || !/^(\d{5,6}|[A-Z]{2,}\d+)$/.test(code)) continue
+      const rec = { code, name: str(r[2]), date: parseDate(r[4]) }
+      if (sec === 'maternity') out.maternity.push({ ...rec, note: str(r[5]) })
+      else out[sec].push(rec)
+    }
+  }
+  return out
+}
+
+// ─── Kết quả GP: họp nhóm, điểm danh thứ 7, roleplay ─────────────────────────
+
+/** Khóa nhóm = tên quản lý nhóm, bỏ dấu: "CN-GP-Nhóm-Nguyễn Văn A" → "nguyen van a" */
+export function groupKey(g: string): string {
+  const parts = String(g ?? '').split('-').map(s => s.trim()).filter(Boolean)
+  return norm(parts.at(-1) ?? '').replace(/\s+/g, ' ')
+}
+
+function halfOf(s: string): Half {
+  const n = norm(s)
+  return /ca ngay/.test(n) ? 'FULL' : /chieu/.test(n) ? 'PM' : /sang/.test(n) ? 'AM' : 'FULL'
+}
+
+function datesIn(v: unknown, month: number, year: number): number[] {
+  if (typeof v === 'number') {
+    const d = parseDate(v)
+    return d && d.getMonth() + 1 === month ? [d.getDate()] : []
+  }
+  const out: number[] = []
+  for (const m of String(v ?? '').matchAll(/(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{2,4}))?/g)) {
+    const y = m[3] ? (+m[3] < 100 ? 2000 + +m[3] : +m[3]) : year
+    // chấp nhận gõ nhầm năm (VD 17/10/2027 trong sheet T10.2026)
+    if (+m[2] === month && Math.abs(y - year) <= 1) out.push(+m[1])
+  }
+  return out
+}
+
+export function parseKQGP(buf: Buffer, month: number, year: number): { meetings: Meeting[]; trainings: Training[]; roleplays: Roleplay[]; trainingDays: number[]; joinDates: Record<string, Date> } {
+  const wb = readBook(buf)
+  const meetings: Meeting[] = []
+  const tmap = new Map<string, Training>()
+  const trainingDays = new Set<number>()
+  const roleplays = new Map<string, Roleplay>()
+  const joinDates: Record<string, Date> = {}
+  for (const n of wb.SheetNames) {
+    const nn = norm(n)
+    const rs = rows(wb.Sheets[n])
+    if (/hop nhom/.test(nn)) {
+      const h = findHeader(rs, [/^nhom$/, /ngay hop/, /thoi gian/], 2)
+      if (h < 0) continue
+      const H = rs[h]
+      const c = { g: col(H, /^nhom$/), d: col(H, /ngay hop/), t: col(H, /thoi gian/) }
+      for (const r of rs.slice(h + 1)) {
+        const g = str(r[c.g])
+        if (!g) continue
+        const days = datesIn(r[c.d], month, year)
+        const t = String(r[c.t] ?? '')
+        for (const day of days) {
+          // "15/10/2026 Chiều\n16/10/2026 Cả ngày" → buổi riêng từng ngày
+          const per = t.split(/\n|;/).find(line => datesIn(line, month, year).includes(day))
+          meetings.push({ group: g, key: groupKey(g), day, half: halfOf(per ?? t) })
+        }
+      }
+    } else if (/diem danh/.test(nn)) {
+      const h = findHeader(rs, [/ma nhan vien/, /ho va ten/], 2)
+      if (h < 0) continue
+      const H = rs[h]
+      const cCode = col(H, /ma nhan vien/), cName = col(H, /ho va ten/)
+      // Ngày vào làm (để xét TV lại trên/dưới 1 năm): cột "Ngày vào" có giá trị là ngày
+      const joinCol = H.map((v, i) => i).filter(i => /ngay vao/.test(norm(H[i]))).find(i => rs.slice(h + 1, h + 30).filter(r => parseDate(r[i])).length > 5) ?? -1
+      if (joinCol >= 0) for (const r of rs.slice(h + 1)) { const c = empCode(r[cCode]); const d = parseDate(r[joinCol]); if (c && d) joinDates[c] = d }
+      const dayCols: [number, number][] = []
+      H.forEach((v, i) => {
+        if (i <= cName) return
+        const ds = typeof v === 'number' ? datesIn(v, month, year) : datesIn(String(v ?? '').split('\n')[0], month, year)
+        if (ds.length) dayCols.push([i, ds[0]])
+      })
+      if (!dayCols.length) continue
+      dayCols.forEach(([, d]) => trainingDays.add(d))
+      for (const r of rs.slice(h + 1)) {
+        const code = empCode(r[cCode])
+        if (!code) continue
+        for (const [i, day] of dayCols) {
+          const result = str(r[i])
+          if (!result) continue
+          tmap.set(`${code}-${day}`, { code, name: str(r[cName]), day, result })
+        }
+      }
+    } else if (/role/.test(nn)) {
+      const h = findHeader(rs, [/trang thai/, /ma nv/, /tdv/, /thoi gian/], 3)
+      if (h < 0) continue
+      const H = rs[h]
+      const c = { st: col(H, /^trang thai$/), code: col(H, /^ma nv$/), name: col(H, /^tdv$/), d: col(H, /thoi gian thuc te/, /thoi gian/) }
+      for (const r of rs.slice(h + 1)) {
+        const code = empCode(r[c.code])
+        const d = parseDate(r[c.d])
+        if (!code || !d || d.getMonth() + 1 !== month || d.getFullYear() !== year) continue
+        const st = str(r[c.st])
+        const key = `${code}-${d.getDate()}-${st}-${str(r[c.name])}-${roleplays.size}`
+        roleplays.set(key, { code, name: str(r[c.name]), day: d.getDate(), status: st })
+      }
+    }
+  }
+  return { meetings, trainings: [...tmap.values()], roleplays: [...roleplays.values()], trainingDays: [...trainingDays].sort((a, b) => a - b), joinDates }
+}
+
+// ─── Thông tin nhân sự / địa chỉ nhà riêng ───────────────────────────────────
+
+const STATUS_RE = /chinh thuc|thu viec|thai san/
+export function parseRoster(buf: Buffer): RosterRec[] {
+  const wb = readBook(buf)
+  const map = new Map<string, RosterRec>()
+  for (const n of wb.SheetNames) {
+    const rs = rows(wb.Sheets[n])
+    const h = findHeader(rs, [/^ma nv$|^ma nhan vien$/, /ten nv|ho va ten|ho ten|ten nhan vien/], 2)
+    if (h < 0) continue
+    const H = rs[h]
+    const cCode = col(H, /^ma nv$/, /^ma nhan vien$/), cName = col(H, /ten nv|ho va ten|ho ten|ten nhan vien/)
+    const body = rs.slice(h + 1).filter(r => empCode(r[cCode]))
+    const width = Math.max(...body.map(r => r.length), H.length)
+    let cStatus = col(H, /ky thang|trang thai|^tinh trang/)
+    let cProv = col(H, /dia ban|^tinh/)
+    let cAddr = col(H, /dia chi/)
+    // Cột không có tiêu đề: đoán theo nội dung
+    for (let i = 0; i < width; i++) {
+      if (i === cCode || i === cName) continue
+      const vals = body.map(r => norm(r[i])).filter(Boolean)
+      if (!vals.length) continue
+      if (cStatus < 0 && vals.filter(v => STATUS_RE.test(v)).length > vals.length / 2) cStatus = i
+      else if (cAddr < 0 && vals.filter(v => v.length > 25 && /,/.test(v)).length > vals.length / 2) cAddr = i
+      else if (vals.filter(v => /°/.test(v)).length > vals.length / 2) continue
+      else if (cProv < 0 && i > cName && vals.filter(v => v.length <= 20 && !/\d/.test(v)).length > vals.length / 2) cProv = i
+    }
+    for (const r of body) {
+      const code = empCode(r[cCode])
+      const cur = map.get(code) ?? { code, name: str(r[cName]) }
+      if (cStatus >= 0 && str(r[cStatus])) cur.status = str(r[cStatus])
+      if (cProv >= 0 && str(r[cProv])) cur.province = str(r[cProv])
+      if (cAddr >= 0 && str(r[cAddr])) cur.address = str(r[cAddr])
+      map.set(code, cur)
+    }
+  }
+  return [...map.values()]
+}
+
+// ─── Bảng chấm công tháng trước / mẫu ────────────────────────────────────────
+
+export function parsePrevSheet(buf: Buffer): PrevSheet | null {
+  const wb = readBook(buf)
+  const rs = rows(wb.Sheets[wb.SheetNames[0]])
+  const title = rs.slice(0, 8).flat().map(String).find(s => /BẢNG CHẤM CÔNG THÁNG/i.test(s)) ?? ''
+  let month = 0, year = 0
+  const tm = norm(title).match(/thang (\d{1,2}) nam (\d{4})/)
+  if (tm) { month = +tm[1]; year = +tm[2] }
+  for (const r of rs.slice(0, 8)) {
+    if (norm(r[0]) === 'thang' && Number(r[1])) month = Number(r[1])
+    if (norm(r[0]) === 'nam' && Number(r[1])) year = Number(r[1])
+  }
+  const h = rs.findIndex(r => norm(r[0]) === 'ma nv')
+  if (h < 0) return null
+  // Tiêu đề phép nằm ở 1-2 dòng trên dòng "Mã NV"
+  const heads = rs.slice(Math.max(0, h - 3), h + 1)
+  const find = (re: RegExp) => { for (const r of heads) { const i = r.findIndex(v => re.test(norm(v))); if (i >= 0) return i } return -1 }
+  const cThang = find(/^phep thang/), cTruoc = find(/phep ton truoc/), cSau = find(/phep ton sau/)
+  const employees: PrevEmp[] = []
+  for (let i = h + 1; i < rs.length; i++) {
+    const r = rs[i]
+    const code = empCode(r[0])
+    if (!code || !str(r[1])) { if (/ghi chu/.test(norm(r[1]))) break; continue }
+    const num = (c: number) => (c >= 0 && r[c] !== '' && !isNaN(Number(r[c])) ? Number(r[c]) : null)
+    const tail = r.slice(cSau + 1).map(str)
+    const status = tail.find(v => /^(chinh thuc|thu viec|thu viec lai|thai san)$/.test(norm(v))) ?? tail.find(v => STATUS_RE.test(norm(v))) ?? ''
+    employees.push({ code, name: str(r[1]), order: employees.length, status, phepThang: num(cThang), phepTonTruoc: num(cTruoc), phepTonSau: num(cSau), days: r.slice(2, 33).map(str) })
+  }
+  return { month, year, employees }
+}
