@@ -13,7 +13,7 @@ export default function SalePage() {
   const [tab, setTab] = useState<'upload' | 'invoices' | 'payments' | 'files'>('upload')
 
   return (
-    <div className="p-6">
+    <div>
       <PageHeader title="Dữ liệu Sale & Tiền về" desc="Tải file Excel bán hàng: hệ thống nhóm theo số hóa đơn, lấy SỐ LƯỢNG từ file Sale; tên hàng, ĐVT, đơn giá lấy từ danh mục phụ lục của hợp đồng." />
       <div className="flex gap-1 mb-4 border-b">
         {([['upload', 'Tải file Sale'], ['invoices', 'Hóa đơn đã nhập'], ['payments', 'Tiền về tài khoản'], ['files', 'File Sale gốc']] as const).map(([k, l]) => (

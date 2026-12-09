@@ -67,7 +67,7 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
   ]
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <PageHeader title={`Hợp đồng ${c.contractNumber}`} desc={`${c.hospital.name}${c.signingDate ? ` · ký ${dmy(c.signingDate)}` : ''}`}>
         <Link href="/hop-dong" className="btn-secondary">← Danh sách</Link>
         {c.fileName && <a className="btn-secondary" href={`/api/contracts/${c.id}/file`} target="_blank"><Download size={16} /> File gốc</a>}

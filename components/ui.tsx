@@ -1,6 +1,8 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { X, AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react'
+import { findNav } from '@/components/nav'
 
 /** Gọi API, tự ném lỗi tiếng Việt từ server. */
 export async function api<T = any>(url: string, opts: { method?: string; body?: unknown; form?: FormData } = {}): Promise<T> {
@@ -44,16 +46,28 @@ export function useApi<T>(url: string | null, init: T) {
   return { data, setData, loading, error, reload }
 }
 
-export function PageHeader({ title, desc, children }: { title: string; desc?: string; children?: React.ReactNode }) {
+/** Banner đầu trang (nền navy): chip nhóm · tên mục, tiêu đề lớn in hoa, mô tả, nút bên phải */
+export function PageHeader({ title, desc, children, chip }: { title: string; desc?: React.ReactNode; children?: React.ReactNode; chip?: React.ReactNode }) {
+  const { group, item } = findNav(usePathname())
+  const autoChip = group ? `${group.label}${item && item.label.toLowerCase() !== title.toLowerCase() ? ' · ' + item.label : ''}` : null
   return (
-    <div className="flex items-start justify-between gap-4 mb-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-        {desc && <p className="text-sm text-slate-500 mt-1 max-w-3xl">{desc}</p>}
+    <div className="hero">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          {(chip ?? autoChip) && <span className="hero-chip">{chip ?? autoChip}</span>}
+          <h2 className="text-2xl md:text-[28px] leading-tight font-extrabold uppercase tracking-tight mt-2.5">{title}</h2>
+          {desc && <p className="text-sm text-blue-100/85 mt-2 max-w-4xl">{desc}</p>}
+        </div>
+        {children && <div className="flex flex-wrap gap-2 flex-shrink-0 items-center">{children}</div>}
       </div>
-      <div className="flex gap-2 flex-shrink-0">{children}</div>
     </div>
   )
+}
+
+/** Thẻ số liệu dạng viên: "Nhân viên: 55" */
+export function StatChip({ label, value, tone }: { label: React.ReactNode; value?: React.ReactNode; tone?: 'green' | 'amber' | 'red' | 'blue' }) {
+  const t = tone === 'green' ? '!border-emerald-200 !bg-emerald-50' : tone === 'amber' ? '!border-amber-200 !bg-amber-50' : tone === 'red' ? '!border-red-200 !bg-red-50' : tone === 'blue' ? '!border-blue-200 !bg-blue-50' : ''
+  return <span className={'chip ' + t}>{label}{value != null && <>: <b>{value}</b></>}</span>
 }
 
 export function Field({ label, children, hint, className }: { label: string; children: React.ReactNode; hint?: string; className?: string }) {
@@ -69,10 +83,10 @@ export function Field({ label, children, hint, className }: { label: string; chi
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center overflow-y-auto p-6" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className={'bg-white rounded-2xl shadow-xl w-full ' + (wide ? 'max-w-6xl' : 'max-w-2xl')}>
-        <div className="flex items-center justify-between px-5 py-3 border-b">
-          <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} className="p-1 rounded hover:bg-slate-100" aria-label="Đóng">
+      <div className={'bg-white rounded-2xl shadow-2xl w-full overflow-hidden ' + (wide ? 'max-w-6xl' : 'max-w-2xl')}>
+        <div className="flex items-center justify-between px-5 py-3.5 bg-[#13304f] text-white">
+          <h2 className="font-bold">{title}</h2>
+          <button onClick={onClose} className="p-1 rounded hover:bg-white/15" aria-label="Đóng">
             <X size={18} />
           </button>
         </div>
@@ -106,8 +120,8 @@ export function RefreshButton({ onClick, loading }: { onClick: () => void; loadi
 /** Tiêu đề 1 mục (card) có nút tải lại + các nút khác bên phải. */
 export function CardHead({ title, onReload, loading, children }: { title: React.ReactNode; onReload?: () => void; loading?: boolean; children?: React.ReactNode }) {
   return (
-    <div className="flex justify-between items-center gap-2 mb-3">
-      <h2 className="font-semibold">{title}</h2>
+    <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+      <h2 className="font-bold text-[16px] text-[#0f2a47] flex items-center">{title}</h2>
       <div className="flex items-center gap-2">
         {children}
         {onReload && <RefreshButton onClick={onReload} loading={loading} />}
@@ -138,7 +152,7 @@ export function MonthPicker({ value, onChange, allowEmpty, className }: { value:
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="text-center text-sm text-slate-400 py-10">{children}</div>
+  return <div className="text-center text-[15px] text-slate-400 py-12">{children}</div>
 }
 
 export const money = (n: number | null | undefined) => new Intl.NumberFormat('vi-VN').format(Math.round(n ?? 0))

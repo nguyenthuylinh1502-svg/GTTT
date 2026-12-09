@@ -32,7 +32,7 @@ export default function FilesPage() {
   }
 
   return (
-    <div className="p-6">
+    <div>
       <PageHeader title="Kho file đã sinh" desc="Mỗi file được lưu cố định kèm toàn bộ dữ liệu lúc sinh — xóa dữ liệu Sale không ảnh hưởng. Sinh lại cùng kỳ sẽ tạo bản mới “(2)”, không ghi đè bản cũ.">
         <input className="input w-64" placeholder="Tìm theo tên file / viện…" value={q} onChange={e => setQ(e.target.value)} />
         <RefreshButton onClick={reload} loading={loading} />

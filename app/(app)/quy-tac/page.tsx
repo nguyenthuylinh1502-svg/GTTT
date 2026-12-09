@@ -15,7 +15,7 @@ export default function RulesPage() {
   const hs = useApi<any[]>('/api/hospitals', [])
   const rules = useApi<any[]>('/api/rules', [])
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Quy tắc lũy kế & Mẫu riêng" desc="Quy tắc từ File Note: mỗi viện / danh mục tính lũy kế Mục 6 khác nhau. Mẫu riêng: viện nào có câu chữ khác thì tải mẫu Word riêng cho viện đó." />
       <QuickRulesCard hs={hs} rules={rules} />
       <RulesCard hospitals={hs.data} rulesApi={rules} />
@@ -88,7 +88,7 @@ function QuickRulesCard({ hs, rules }: { hs: ReturnType<typeof useApi<any[]>>; r
           </button>
         )}
       </CardHead>
-      <p className="text-xs text-slate-500">Bấm vào ô để chọn — lưu ngay. Bấm lại ô đang chọn để bỏ (về mặc định “các đơn trước”). File Note có thể là Word, PDF, Excel hoặc txt, mỗi dòng ghi tên viện và cách tính, VD: “BV Ba Bể: lũy kế cả đơn này”, “TTYT Na Rì tính theo tiền đã về”.</p>
+      <p className="text-xs text-slate-500">Bấm vào ô để chọn — lưu ngay. Bấm lại ô đang chọn để bỏ (về mặc định “các đơn trước”). File Note có thể là Word, PDF, Excel hoặc txt, mỗi dòng ghi tên viện và cách tính, VD: “BV A: lũy kế cả đơn này”, “TTYT B tính theo tiền đã về”.</p>
       <Alert>{error}</Alert>
       {msg && <Alert kind="ok">{msg}</Alert>}
       {unmatched.length > 0 && <Alert kind="warn">Dòng có cách tính nhưng không nhận ra viện: {unmatched.map((u, i) => <div key={i}>• {u}</div>)}</Alert>}

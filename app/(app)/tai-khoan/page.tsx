@@ -74,7 +74,7 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="p-6">
+    <div>
       <PageHeader title="Tài khoản & Phân quyền" desc="Tên đăng nhập là số điện thoại; mật khẩu ban đầu cũng là số điện thoại. Mỗi người tự đổi mật khẩu sau khi đăng nhập. Hệ thống luôn giữ ít nhất 1 admin.">
         <RefreshButton onClick={reload} loading={loading} />
         <button className="btn-primary" onClick={() => { setError(''); setEdit({ phone: '', fullName: '', isAdmin: false, permissions: {} }) }}>

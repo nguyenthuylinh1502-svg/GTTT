@@ -383,7 +383,7 @@ export function autoTemplate(buf: Buffer, docType: DocType, known: KnownValues =
     dateRules.push({ re: r.long, tags: { v: 'ngay_hop_dong_chu' } }, { re: r.short, tags: { v: 'ngay_hop_dong' } })
   }
 
-  // giá trị dài trước (tránh "Ba Bể" ăn mất 1 phần "Bệnh viện Ba Bể")
+  // giá trị dài trước (tránh "Huyện A" ăn mất 1 phần "Bệnh viện Huyện A")
   const seen = new Set<string>()
   const litRules: Rule[] = lit
     .filter(x => !seen.has(x.v.toLowerCase() + x.tag) && seen.add(x.v.toLowerCase() + x.tag))

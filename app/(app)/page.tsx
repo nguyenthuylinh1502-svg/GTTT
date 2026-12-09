@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { prisma } from '@/lib/prisma'
+import { PageHeader } from '@/components/ui'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,20 +21,23 @@ export default async function Dashboard() {
     { done: docs > 0, href: '/sinh-mau', text: 'Sinh Mẫu 08A (theo tháng) và BBNT (theo ngày / tháng)' },
   ]
   const stat = [
-    ['Khách hàng', hospitals],
-    ['Hợp đồng đang dùng', contracts],
-    ['Hóa đơn', invoices],
-    ['File đã sinh', docs],
+    ['🏥', 'Khách hàng', hospitals, '/khach-hang'],
+    ['📄', 'Hợp đồng đang dùng', contracts, '/hop-dong'],
+    ['🧾', 'Hóa đơn', invoices, '/sale'],
+    ['🗂️', 'File đã sinh', docs, '/kho-file'],
   ] as const
   return (
-    <div className="p-6 space-y-6">
-      <h1 className="text-xl font-bold">Tổng quan</h1>
-      <div className="grid grid-cols-4 gap-4">
-        {stat.map(([l, v]) => (
-          <div key={l} className="card">
-            <p className="text-xs text-slate-500 uppercase">{l}</p>
-            <p className="text-2xl font-bold mt-1">{v}</p>
-          </div>
+    <div className="space-y-6">
+      <PageHeader title="Báo cáo tổng quan" desc={`${company?.name ? company.name + ' · ' : ''}Hợp đồng, phụ lục, dữ liệu Sale → Mẫu 08A & Biên bản nghiệm thu · Chấm công GP`} />
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        {stat.map(([icon, l, v, href]) => (
+          <Link key={l} href={href} className="card !p-4 flex items-center gap-4 hover:border-[#17406d]/40 transition-colors">
+            <span className="w-12 h-12 rounded-2xl bg-[#eef3fa] flex items-center justify-center text-2xl">{icon}</span>
+            <span>
+              <span className="block text-xs font-bold text-slate-500 uppercase tracking-wide">{l}</span>
+              <span className="block text-[28px] leading-tight font-extrabold text-[#0f2a47]">{v.toLocaleString('vi-VN')}</span>
+            </span>
+          </Link>
         ))}
       </div>
       <div className="grid grid-cols-2 gap-6">

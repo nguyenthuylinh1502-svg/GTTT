@@ -23,7 +23,7 @@ export default function ChangePasswordPage() {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
 
   return (
-    <div className="p-6 max-w-md">
+    <div className="max-w-md">
       <PageHeader title="Đổi mật khẩu" desc="Mật khẩu mới tối thiểu 6 ký tự và không trùng số điện thoại." />
       <form onSubmit={submit} className="card space-y-4">
         <Field label="Mật khẩu hiện tại"><input className="input" type="password" value={f.oldPassword} onChange={set('oldPassword')} required autoComplete="current-password" /></Field>

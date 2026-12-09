@@ -36,7 +36,7 @@ const fill = <T extends Record<string, any>>(cur: T, next: Partial<T>) => {
 }
 const money = (n: number) => n.toLocaleString('vi-VN')
 
-/** "Bệnh viện Ba Bể" → "BVBaBe"; "Trung tâm Y tế huyện X" → "TTYTX" */
+/** "Bệnh viện Mẫu" → "BVMau"; "Trung tâm Y tế huyện X" → "TTYTX" */
 export function makeShort(name: string) {
   let s = name
     .replace(/bệnh\s*viện/gi, 'BV ')
@@ -70,7 +70,7 @@ function categoryOf(pkg?: string) {
   return undefined
 }
 
-/** Tỉnh từ địa chỉ: "..., tỉnh Thái Nguyên" → "Thái Nguyên"; "...- Thị xã Thái Hoà- Nghệ An" → "Nghệ An" */
+/** Tỉnh từ địa chỉ: "..., tỉnh Thái Nguyên" → "Thái Nguyên"; "...- Thị xã A- Nghệ An" → "Nghệ An" */
 export function provinceOf(address?: string | null): string | undefined {
   if (!address) return undefined
   const m = address.match(/(?:tỉnh|thành\s*phố|TP\.?)\s+([^,;-]+?)\s*(?:,\s*Việt\s*Nam)?\s*$/iu)

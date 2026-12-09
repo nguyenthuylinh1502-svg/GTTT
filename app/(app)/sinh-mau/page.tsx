@@ -103,7 +103,7 @@ export default function GeneratePage() {
   const editFields = [...(docType === 'MAU_08A' ? EDIT_08A : EDIT_BBNT), ...EDIT_COMMON]
 
   return (
-    <div className="p-6 space-y-4">
+    <div className="space-y-4">
       <PageHeader title="Sinh mẫu 08A / Biên bản nghiệm thu" desc="Mẫu 08A theo tháng. BBNT theo ngày hóa đơn hoặc gộp theo tháng. Xem trước dữ liệu, sửa nếu cần, rồi sinh file Word (lề trái 1.18″, các lề khác 0.79″; trang ký tách riêng)." />
 
       <div className="card grid grid-cols-4 gap-3">

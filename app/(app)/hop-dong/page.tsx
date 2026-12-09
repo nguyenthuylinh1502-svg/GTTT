@@ -12,7 +12,7 @@ export default function ContractsPage() {
   const { data: list, reload, loading, error: loadErr } = useApi<any[]>(`/api/contracts${hospitalId ? `?hospitalId=${hospitalId}` : ''}`, [])
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <PageHeader title="Hợp đồng & Phụ lục" desc="Kéo thả file hợp đồng, bảng giá, phụ lục (PDF / Word / Excel) — hệ thống tự đọc và lưu. Tải lại cùng file sẽ cập nhật, không bị trùng." />
 
       <div className="card">

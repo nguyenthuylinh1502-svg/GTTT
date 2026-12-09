@@ -133,7 +133,7 @@ export default function LuyKePage() {
                               <div className="text-xs text-slate-500">{r.signingDate ? dmy(r.signingDate) : ''} · {r.invoiceCount} hóa đơn{r.baseDate ? ' sau mốc' : ''}</div>
                             </td>
                             <td className="px-2 py-1.5">
-                              <select className="input !py-0.5 !text-xs" value={r.contractRule ?? ''} onChange={e => setMode(r, e.target.value)}>
+                              <select className="input !py-1 !px-2 !text-xs min-w-[170px]" value={r.contractRule ?? ''} onChange={e => setMode(r, e.target.value)}>
                                 <option value="">Theo quy tắc viện ({SHORT[r.mode] ?? r.mode})</option>
                                 {Object.entries(MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                               </select>

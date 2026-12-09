@@ -33,7 +33,7 @@ export default function CompanyPage() {
     }
   }
   return (
-    <div className="p-6 max-w-3xl">
+    <div className="max-w-3xl">
       <PageHeader title="Thông tin công ty" desc="Thông tin bên bán (Bên B / Nhà cung cấp) — điền vào mọi mẫu 08A và BBNT." />
       <div className="card grid grid-cols-2 gap-4">
         {FIELDS.map(([k, label, hint]) => (

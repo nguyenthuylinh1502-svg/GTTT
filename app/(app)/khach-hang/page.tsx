@@ -7,8 +7,8 @@ import { api, useApi, Alert, RefreshButton, Empty, Field, Modal, PageHeader } fr
 type H = Record<string, any> & { id?: number; _count?: { contracts: number; invoices: number; documents: number } }
 
 const FIELDS: [string, string, string?][] = [
-  ['name', 'Tên khách hàng / Đơn vị sử dụng ngân sách *', 'VD: Bệnh viện Ba Bể'],
-  ['shortName', 'Tên viết tắt (không dấu) *', 'Dùng đặt tên thư mục, VD: BaBe'],
+  ['name', 'Tên khách hàng / Đơn vị sử dụng ngân sách *', 'VD: Bệnh viện Đa khoa huyện A'],
+  ['shortName', 'Tên viết tắt (không dấu) *', 'Dùng đặt tên thư mục, VD: BVDKHuyenA'],
   ['province', 'Tỉnh / Thành phố'],
   ['budgetCode', 'Mã đơn vị (Mục 2 mẫu 08A)'],
   ['sourceCode', 'Mã nguồn'],
@@ -48,7 +48,7 @@ export default function HospitalsPage() {
   }
 
   return (
-    <div className="p-6">
+    <div>
       <PageHeader title="Khách hàng" desc="Thông tin bên mua mặc định. Nếu hợp đồng / phụ lục ghi khác (đổi địa chỉ, thêm số tài khoản…) thì mẫu sẽ lấy theo hợp đồng và phụ lục gần nhất.">
         <RefreshButton onClick={reload} loading={loading} />
         <button className="btn-primary" onClick={() => { setError(''); setEdit({ bbntMode: 'DAY' }) }}><Plus size={16} /> Thêm khách hàng</button>
