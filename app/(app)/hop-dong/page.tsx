@@ -37,7 +37,7 @@ export default function ContractsPage() {
           <tbody>
             {list.map(c => (
               <tr key={c.id} className="border-t hover:bg-slate-50">
-                <td className="p-3"><Link className="text-blue-600 font-medium hover:underline" href={`/hop-dong/${c.id}`}>{c.contractNumber}</Link></td>
+                <td className="p-3"><Link className="text-brand-link font-medium hover:underline" href={`/hop-dong/${c.id}`}>{c.contractNumber}</Link></td>
                 <td>{c.hospital.name}</td>
                 <td>{c.signingDate ? dmy(c.signingDate) : <span className="badge-amber">thiếu ngày</span>}</td>
                 <td className="text-right">{money(c.totalValue)}</td>

@@ -92,7 +92,7 @@ export default function ChamCongPage() {
       <div className="card !p-4 flex flex-wrap items-center gap-3">
         <span className="label !mb-0">Kỳ chấm công</span>
         <MonthPicker value={ym} onChange={v => v && setYm(v)} />
-        <span className="px-3 py-1.5 rounded-xl bg-[#13304f] text-white font-extrabold text-base">T{month}.{year}</span>
+        <span className="px-3 py-1.5 rounded-xl bg-brand-dark text-white font-extrabold text-base">T{month}.{year}</span>
         <div className="flex-1" />
         <button className="btn-primary" disabled={!!busy || approved || !data.files.length} onClick={calc}><Calculator size={16} /> {busy === 'calc' ? 'Đang tính…' : data.period?.computedAt ? 'Tính lại' : 'Tính công'}</button>
         <a className={'btn-secondary ' + (!data.grid.length ? 'pointer-events-none opacity-50' : '')} href={`/api/cham-cong/export?${q}`}><Download size={16} /> Xuất Excel</a>
@@ -143,15 +143,15 @@ function InputsCard({ data, month, year, approved, reload, loading }: { data: Da
 
   return (
     <div className="card">
-      <CardHead title={<><span className="section-no">1</span>Dữ liệu đầu vào — kỳ <span className="ml-1 text-[#1d4f86]">T{month}.{year}</span></>} onReload={reload} loading={loading}>
+      <CardHead title={<><span className="section-no">1</span>Dữ liệu đầu vào — kỳ <span className="ml-1 text-brand-accent">T{month}.{year}</span></>} onReload={reload} loading={loading}>
         <button className="btn-secondary !py-2" disabled={approved || !!busy} onClick={() => autoRef.current?.click()}><FileUp size={15} /> {busy === 'AUTO' ? 'Đang đọc…' : 'Tải nhiều file / .zip'}</button>
         <input ref={autoRef} type="file" multiple className="hidden" accept=".xlsx,.xls,.xlsm,.csv,.zip" onChange={e => { upload('AUTO', e.target.files); e.target.value = '' }} />
       </CardHead>
       <div
-        className={'border-2 border-dashed rounded-2xl px-4 py-5 mb-3 text-center text-[14px] transition-colors ' + (drag ? 'border-[#1d4f86] bg-[#eef3fa] text-[#0f2a47]' : 'border-slate-300 bg-slate-50/70 text-slate-500')}
+        className={'border-2 border-dashed rounded-2xl px-4 py-5 mb-3 text-center text-[14px] transition-colors ' + (drag ? 'border-brand-accent bg-brand-soft text-brand-ink' : 'border-slate-300 bg-slate-50/70 text-slate-500')}
         onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); if (!approved) upload('AUTO', e.dataTransfer.files) }}
-      ><div className="text-2xl mb-1">⬆️</div>Kéo thả cả loạt file (hoặc file .zip) của <b className="text-[#0f2a47]">kỳ T{month}.{year}</b> vào đây<div className="text-xs mt-1 text-slate-400">App tự nhận file nào là call chi tiết, call team, nghỉ phép, KQ GP, note… theo nội dung, không cần đúng tên</div></div>
+      ><div className="text-2xl mb-1">⬆️</div>Kéo thả cả loạt file (hoặc file .zip) của <b className="text-brand-ink">kỳ T{month}.{year}</b> vào đây<div className="text-xs mt-1 text-slate-400">App tự nhận file nào là call chi tiết, call team, nghỉ phép, KQ GP, note… theo nội dung, không cần đúng tên</div></div>
       {res.err && <Alert>{res.err}</Alert>}
       {res.ok.length > 0 && <Alert kind="ok">{res.ok.map((t, i) => <div key={i}>{t}</div>)}</Alert>}
       {res.warn.length > 0 && <Alert kind="warn">{res.warn.map((t, i) => <div key={i}>{t}</div>)}</Alert>}
@@ -170,15 +170,15 @@ function SlotBox({ slot, files, busy, disabled, onUpload, onRemove }: { slot: Sl
   const [drag, setDrag] = useState(false)
   return (
     <div
-      className={'rounded-2xl border p-4 transition-colors ' + (drag ? 'border-[#1d4f86] bg-[#eef3fa]' : files.length ? 'border-emerald-200 bg-emerald-50/40' : slot.required ? 'border-amber-200 bg-amber-50/30' : 'border-slate-200 bg-white')}
+      className={'rounded-2xl border p-4 transition-colors ' + (drag ? 'border-brand-accent bg-brand-soft' : files.length ? 'border-emerald-200 bg-emerald-50/40' : slot.required ? 'border-amber-200 bg-amber-50/30' : 'border-slate-200 bg-white')}
       onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
       onDrop={e => { e.preventDefault(); setDrag(false); if (!disabled) onUpload(e.dataTransfer.files) }}
     >
       <div className="flex items-start gap-3">
-        <span className="w-11 h-11 flex-shrink-0 rounded-xl bg-[#eef3fa] flex items-center justify-center text-xl">{SLOT_ICON[slot.kind] ?? '📁'}</span>
+        <span className="w-11 h-11 flex-shrink-0 rounded-xl bg-brand-soft flex items-center justify-center text-xl">{SLOT_ICON[slot.kind] ?? '📁'}</span>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="font-bold text-[#0f2a47]">{slot.label}</p>
+            <p className="font-bold text-brand-ink">{slot.label}</p>
             {files.length ? <span className="badge-green">Đã có {files.length} file</span> : slot.required ? <span className="badge-amber">Cần có</span> : <span className="badge-slate">Tùy chọn</span>}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">{slot.hint}</p>
@@ -192,7 +192,7 @@ function SlotBox({ slot, files, busy, disabled, onUpload, onRemove }: { slot: Sl
             <li key={f.id} className="flex items-start gap-2 bg-white rounded-xl border border-slate-200 px-3 py-2">
               <span>📄</span>
               <div className="flex-1 min-w-0">
-                <a className="font-semibold text-[#1d4f86] hover:underline break-all" href={`/api/cham-cong/files/${f.id}`}>{f.fileName}</a>
+                <a className="font-semibold text-brand-accent hover:underline break-all" href={`/api/cham-cong/files/${f.id}`}>{f.fileName}</a>
                 <span className="text-xs text-slate-400"> · {kb(f.size)}</span>
                 {f.info && <p className="text-xs text-slate-600 mt-0.5">{f.info}</p>}
               </div>
@@ -270,12 +270,12 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
         </div>
         {!approved && (
           <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[13px] bg-[#f5f8fc] border border-slate-200 rounded-2xl px-3 py-2.5">
-            <span className="flex items-center gap-1.5 font-bold text-[#0f2a47] mr-1"><Paintbrush size={15} /> Sửa nhanh — chọn ký hiệu rồi bấm vào ô:</span>
-            {QUICK.map(s => <button key={s} className={'min-w-[40px] px-2.5 py-1 rounded-lg border font-bold ' + (brush?.v === s && brush.color == null ? 'bg-[#13304f] text-white border-[#13304f]' : 'bg-white border-slate-300 hover:border-[#1d4f86] ' + symCls(s))} onClick={() => setBrush(brush?.v === s && brush.color == null ? null : { v: s })}>{s}</button>)}
+            <span className="flex items-center gap-1.5 font-bold text-brand-ink mr-1"><Paintbrush size={15} /> Sửa nhanh — chọn ký hiệu rồi bấm vào ô:</span>
+            {QUICK.map(s => <button key={s} className={'min-w-[40px] px-2.5 py-1 rounded-lg border font-bold ' + (brush?.v === s && brush.color == null ? 'bg-brand-dark text-white border-brand-dark' : 'bg-white border-slate-300 hover:border-brand-accent ' + symCls(s))} onClick={() => setBrush(brush?.v === s && brush.color == null ? null : { v: s })}>{s}</button>)}
             <span className="mx-1 text-slate-300">|</span>
-            {data.colors.map(c => <button key={c.v || 'none'} title={c.label} className={'w-8 h-7 rounded-lg border border-slate-300 ' + (brush?.color === c.v && brush.v == null ? 'ring-2 ring-[#13304f] ring-offset-1' : '')} style={{ background: c.v ? '#' + c.v : '#fff' }} onClick={() => setBrush(brush?.color === c.v && brush.v == null ? null : { color: c.v })}>{c.v ? '' : '∅'}</button>)}
+            {data.colors.map(c => <button key={c.v || 'none'} title={c.label} className={'w-8 h-7 rounded-lg border border-slate-300 ' + (brush?.color === c.v && brush.v == null ? 'ring-2 ring-brand-dark ring-offset-1' : '')} style={{ background: c.v ? '#' + c.v : '#fff' }} onClick={() => setBrush(brush?.color === c.v && brush.v == null ? null : { color: c.v })}>{c.v ? '' : '∅'}</button>)}
             <span className="mx-1 text-slate-300">|</span>
-            <button className={'px-2.5 py-1 rounded-lg border border-slate-300 font-semibold flex items-center gap-1 ' + (brush?.reset ? 'bg-[#13304f] text-white' : 'bg-white')} onClick={() => setBrush(brush?.reset ? null : { reset: true })}><Eraser size={13} /> Về giá trị máy</button>
+            <button className={'px-2.5 py-1 rounded-lg border border-slate-300 font-semibold flex items-center gap-1 ' + (brush?.reset ? 'bg-brand-dark text-white' : 'bg-white')} onClick={() => setBrush(brush?.reset ? null : { reset: true })}><Eraser size={13} /> Về giá trị máy</button>
             {brush && <button className="ml-auto px-3 py-1 rounded-lg bg-amber-100 text-amber-800 font-semibold" onClick={() => setBrush(null)}>✕ Tắt sửa nhanh</button>}
           </div>
         )}
@@ -283,13 +283,13 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
           <table className="text-[13px] border-separate border-spacing-0">
             <thead className="sticky top-0 z-20">
               <tr>
-                <th className="sticky left-0 z-30 px-3 text-left min-w-[230px] border-r border-white/10">Nhân viên</th>
+                <th className="sticky left-0 z-30 px-3 text-left min-w-[230px] border-r">Nhân viên</th>
                 {Array.from({ length: N }, (_, i) => i + 1).map(d => (
-                  <th key={d} className={'px-1 min-w-[48px] border-r border-white/10 ' + (dow(d) === 0 ? '!bg-[#3b4a5e]' : dow(d) === 6 ? '!bg-[#1d4f86]' : '')}>
+                  <th key={d} className={'px-1 min-w-[48px] border-r ' + (dow(d) === 0 ? '!bg-th-sun' : dow(d) === 6 ? '!bg-th-sat' : '')}>
                     <div className="text-[14px] leading-none">{d}</div><div className="text-[10px] font-semibold opacity-70 mt-0.5">{WD[dow(d)]}</div>
                   </th>
                 ))}
-                {['TG', 'P', 'Ro', 'R', 'TS', 'L', 'ONL', 'Tổng', 'Phép T', 'Tồn trước', 'Tồn sau', 'Tình trạng', 'Ghi chú'].map(h => <th key={h} className="px-2.5 !bg-[#0d2340] whitespace-nowrap border-r border-white/10">{h}</th>)}
+                {['TG', 'P', 'Ro', 'R', 'TS', 'L', 'ONL', 'Tổng', 'Phép T', 'Tồn trước', 'Tồn sau', 'Tình trạng', 'Ghi chú'].map(h => <th key={h} className="px-2.5 !bg-th-sum whitespace-nowrap border-r">{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -298,7 +298,7 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
                 return (
                   <tr key={g.code} className={g.hidden ? 'opacity-40' : ''}>
                     <td className={'sticky left-0 z-10 px-3 py-1.5 border-b border-r border-slate-200 shadow-[2px_0_4px_rgba(15,42,71,0.06)] ' + zebra}>
-                      <button className="text-left font-semibold text-[#0f2a47] hover:text-[#1d4f86] hover:underline whitespace-nowrap" title={`${g.group}${g.position ? ' · ' + g.position : ''} — bấm để sửa phép / tình trạng / ghi chú`} onClick={() => setEmp(g)}>{g.name}</button>
+                      <button className="text-left font-semibold text-brand-ink hover:text-brand-accent hover:underline whitespace-nowrap" title={`${g.group}${g.position ? ' · ' + g.position : ''} — bấm để sửa phép / tình trạng / ghi chú`} onClick={() => setEmp(g)}>{g.name}</button>
                       <div className="text-[11px] text-slate-400 whitespace-nowrap">{g.code}{g.isManager && <span className="ml-1.5 text-indigo-600 font-semibold">· QL</span>}{g.hidden && <span className="ml-1.5 text-red-600 font-semibold">· ẩn khi xuất</span>}</div>
                     </td>
                     {Array.from({ length: N }, (_, i) => i + 1).map(d => {
@@ -309,7 +309,7 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
                       return (
                         <td key={d} onClick={() => clickDay(g, d)} style={{ background: bg, color: c.color === '808080' ? '#fff' : undefined }}
                           title={c.note ? `${c.v || '∅'} — lý do:\n${c.note}` : `${c.team ? 'Call team: ' + c.team + '\n' : ''}${c.calls} call tính công`}
-                          className={'relative h-11 text-center px-1 border-b border-r border-slate-200 cursor-pointer whitespace-nowrap hover:outline hover:outline-2 hover:-outline-offset-2 hover:outline-[#1d4f86] ' + (bg ? '' : zebra + ' ') + (bad ? 'text-red-600 font-extrabold underline ' : symCls(c.v))}>
+                          className={'relative h-11 text-center px-1 border-b border-r border-slate-200 cursor-pointer whitespace-nowrap hover:outline hover:outline-2 hover:-outline-offset-2 hover:outline-brand-accent ' + (bg ? '' : zebra + ' ') + (bad ? 'text-red-600 font-extrabold underline ' : symCls(c.v))}>
                           {c.v}
                           {c.edited && <span className="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-l-[8px] border-t-red-500 border-l-transparent" />}
                           {c.flag && <span className="absolute top-0 left-0 w-0 h-0 border-t-[8px] border-r-[8px] border-t-amber-500 border-r-transparent" />}
@@ -317,7 +317,7 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
                       )
                     })}
                     {[g.sum.TG, g.sum.P, g.sum.Ro, g.sum.R, g.sum.TS, g.sum.L, g.sum.ONL, g.sum.Tong, g.phepThang, g.phepTonTruoc, g.phepTonSau].map((n, i) => (
-                      <td key={i} className={'px-2.5 border-b border-r border-slate-200 text-right tabular-nums ' + (i === 7 ? 'bg-[#eef3fa] font-extrabold text-[#0f2a47] ' : i === 0 ? 'font-bold text-[#0f2a47] ' + zebra : i === 2 && n ? 'text-red-600 font-bold ' + zebra : i === 10 ? (n < 0 ? 'text-red-600 font-bold ' : 'font-bold ') + zebra : zebra)}>{n ? fmt(n) : ''}</td>
+                      <td key={i} className={'px-2.5 border-b border-r border-slate-200 text-right tabular-nums ' + (i === 7 ? 'bg-brand-soft font-extrabold text-brand-ink ' : i === 0 ? 'font-bold text-brand-ink ' + zebra : i === 2 && n ? 'text-red-600 font-bold ' + zebra : i === 10 ? (n < 0 ? 'text-red-600 font-bold ' : 'font-bold ') + zebra : zebra)}>{n ? fmt(n) : ''}</td>
                     ))}
                     <td className={'px-2.5 border-b border-r border-slate-200 whitespace-nowrap ' + zebra}><span className={/chinh thuc|chính thức/i.test(g.status) ? 'badge-green' : /thai/i.test(g.status) ? 'badge-red' : 'badge-amber'}>{g.status}</span></td>
                     <td className={'px-2.5 border-b border-r border-slate-200 min-w-[240px] max-w-[380px] truncate text-slate-600 ' + zebra} title={g.note}>{g.sum.unknown.length ? <span className="text-red-600 font-semibold">Ký hiệu lạ: {g.sum.unknown.join(', ')} · </span> : null}{g.note}</td>
@@ -363,21 +363,21 @@ function CellModal({ data, month, year, row, day, approved, onClose, onSave }: {
       <div className="grid md:grid-cols-2 gap-4 text-sm">
         <div className="space-y-3">
           <div className="flex gap-3 flex-wrap">
-            <div className="rounded-2xl bg-[#eef3fa] px-4 py-2.5"><p className="label !mb-0">Máy tính</p><p className={'text-xl ' + symCls(c.auto)}>{c.auto || '∅'}</p></div>
-            <div className="rounded-2xl bg-[#eef3fa] px-4 py-2.5"><p className="label !mb-0">Call team</p><p className={'text-xl ' + symCls(c.team ?? '')}>{c.team ?? '—'}</p></div>
-            <div className="rounded-2xl bg-[#eef3fa] px-4 py-2.5"><p className="label !mb-0">Call tính công</p><p className="text-xl font-bold text-[#0f2a47]">{c.calls}</p></div>
+            <div className="rounded-2xl bg-brand-soft px-4 py-2.5"><p className="label !mb-0">Máy tính</p><p className={'text-xl ' + symCls(c.auto)}>{c.auto || '∅'}</p></div>
+            <div className="rounded-2xl bg-brand-soft px-4 py-2.5"><p className="label !mb-0">Call team</p><p className={'text-xl ' + symCls(c.team ?? '')}>{c.team ?? '—'}</p></div>
+            <div className="rounded-2xl bg-brand-soft px-4 py-2.5"><p className="label !mb-0">Call tính công</p><p className="text-xl font-bold text-brand-ink">{c.calls}</p></div>
             {c.edited && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5"><p className="label !mb-0 !text-red-600">Đang dùng (sửa tay)</p><p className={'text-xl ' + symCls(c.v)}>{c.v || '∅'}</p></div>}
           </div>
           <div>
-            <p className="font-bold text-[#0f2a47] mb-1">Vì sao máy ra kết quả này</p>
+            <p className="font-bold text-brand-ink mb-1">Vì sao máy ra kết quả này</p>
             {err && <Alert>{err}</Alert>}
             <ul className="list-disc pl-5 space-y-0.5 text-slate-700">{(info?.cell?.why ?? []).map((w: string, i: number) => <li key={i} className={w.startsWith('⚠') ? 'text-amber-700 font-medium' : ''}>{w}</li>)}</ul>
           </div>
           {!approved ? (
             <div className="border border-slate-200 rounded-2xl p-4 space-y-2.5 bg-[#f5f8fc]">
-              <p className="font-bold text-[#0f2a47]">Sửa ô này</p>
+              <p className="font-bold text-brand-ink">Sửa ô này</p>
               <div className="flex flex-wrap gap-1">
-                {data.symbols.filter(s => (wd === 6) === s.endsWith('/2') || ['L', 'TS'].includes(s)).map(s => <button key={s} className={'min-w-[42px] px-2.5 py-1 rounded-lg border text-[13px] font-bold ' + (v === s ? 'bg-[#13304f] text-white border-[#13304f]' : 'bg-white border-slate-300 ' + symCls(s))} onClick={() => setV(s)}>{s}</button>)}
+                {data.symbols.filter(s => (wd === 6) === s.endsWith('/2') || ['L', 'TS'].includes(s)).map(s => <button key={s} className={'min-w-[42px] px-2.5 py-1 rounded-lg border text-[13px] font-bold ' + (v === s ? 'bg-brand-dark text-white border-brand-dark' : 'bg-white border-slate-300 ' + symCls(s))} onClick={() => setV(s)}>{s}</button>)}
               </div>
               <div className="flex gap-2">
                 <input className="input font-mono" list="cc-symbols" value={v} onChange={e => setV(e.target.value)} placeholder="Ký hiệu (để trống = ô trống)" />
@@ -394,7 +394,7 @@ function CellModal({ data, month, year, row, day, approved, onClose, onSave }: {
           ) : <Alert kind="warn">Bảng đã duyệt — bỏ duyệt để sửa.</Alert>}
         </div>
         <div>
-          <p className="font-bold text-[#0f2a47] mb-1">Call trong ngày ({info?.calls?.length ?? 0})</p>
+          <p className="font-bold text-brand-ink mb-1">Call trong ngày ({info?.calls?.length ?? 0})</p>
           <div className="max-h-[55vh] overflow-auto border border-slate-200 rounded-2xl">
             <table className="w-full text-[13px]">
               <thead className="sticky top-0"><tr><th className="px-3 text-left">Giờ</th><th className="px-3 text-left">Nơi check</th><th className="px-3">Loại</th><th className="px-3 text-left">Trạng thái</th></tr></thead>

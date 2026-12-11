@@ -2,22 +2,115 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * BỘ GIAO DIỆN (chọn ở góc dưới menu trái, lưu theo trình duyệt).
+ * Màu dùng chung khai báo dạng "R G B" để Tailwind thêm được độ trong (vd bg-brand/40).
+ *   navy  — Xanh navy                 ngoc — Xanh ngọc y tế
+ *   sang  — Sáng tối giản (mặc định)  tim  — Tím hiện đại
+ *   than  — Than & cam
+ */
 @layer base {
-  :root {
-    --navy: #0f2a47;
-    --navy-2: #17406d;
+  :root, [data-theme='navy'] {
+    --ink: 15 42 71;           /* chữ tiêu đề */
+    --brand: 23 64 109;        /* nút chính */
+    --brand-hover: 15 42 71;
+    --brand-dark: 19 48 79;    /* đầu hộp thoại, nút đang chọn */
+    --accent: 29 79 134;       /* điểm nhấn */
+    --link: 37 99 235;         /* chữ liên kết */
+    --soft: 238 243 250;       /* nền nhạt tô điểm */
+    --page: #eef2f7;
+    --th-bg: #13304f; --th-text: #fff; --th-line: rgba(255, 255, 255, 0.1);
+    --th-sun: 59 74 94; --th-sat: 29 79 134; --th-sum: 13 35 64;
+    --side-bg: linear-gradient(180deg, #0d2340 0%, #11345a 55%, #154b63 100%);
+    --side-text: #fff; --side-muted: rgba(219, 234, 254, 0.7); --side-item: rgba(239, 246, 255, 0.86);
+    --side-line: rgba(255, 255, 255, 0.12); --side-hover: rgba(255, 255, 255, 0.1);
+    --side-active-bg: #fff; --side-active-text: #0f2a47;
+    --side-logo-bg: rgba(255, 255, 255, 0.15); --side-logo-text: #fff; --side-edge: transparent;
+    --hero-bg: radial-gradient(circle at 88% 15%, rgba(56, 189, 248, 0.22), transparent 42%), linear-gradient(135deg, #0d2340 0%, #143a63 60%, #17507a 100%);
+    --hero-text: #fff; --hero-muted: rgba(219, 234, 254, 0.88);
+    --hero-chip-bg: rgba(255, 255, 255, 0.1); --hero-chip-border: rgba(255, 255, 255, 0.16); --hero-chip-text: #dbeafe;
+    --hero-shadow: 0 10px 30px rgba(13, 35, 64, 0.18); --hero-edge: transparent;
   }
+
+  [data-theme='ngoc'] {
+    --ink: 11 59 58; --brand: 15 118 110; --brand-hover: 17 94 89; --brand-dark: 19 78 74;
+    --accent: 13 148 136; --link: 13 128 118; --soft: 230 246 244; --page: #edf5f4;
+    --th-bg: #134e4a; --th-text: #fff; --th-line: rgba(255, 255, 255, 0.12);
+    --th-sun: 63 79 78; --th-sat: 15 118 110; --th-sum: 8 61 59;
+    --side-bg: linear-gradient(180deg, #083d3b 0%, #0b5551 55%, #0f6e66 100%);
+    --side-text: #fff; --side-muted: rgba(204, 251, 241, 0.7); --side-item: rgba(240, 253, 250, 0.88);
+    --side-line: rgba(255, 255, 255, 0.13); --side-hover: rgba(255, 255, 255, 0.1);
+    --side-active-bg: #fff; --side-active-text: #0b3b3a;
+    --side-logo-bg: rgba(255, 255, 255, 0.15); --side-logo-text: #fff; --side-edge: transparent;
+    --hero-bg: radial-gradient(circle at 88% 15%, rgba(94, 234, 212, 0.26), transparent 42%), linear-gradient(135deg, #083d3b 0%, #0f5e59 60%, #0f766e 100%);
+    --hero-text: #fff; --hero-muted: rgba(204, 251, 241, 0.9);
+    --hero-chip-bg: rgba(255, 255, 255, 0.1); --hero-chip-border: rgba(255, 255, 255, 0.18); --hero-chip-text: #ccfbf1;
+    --hero-shadow: 0 10px 30px rgba(8, 61, 59, 0.2); --hero-edge: transparent;
+  }
+
+  [data-theme='sang'] {
+    --ink: 15 23 42; --brand: 37 99 235; --brand-hover: 29 78 216; --brand-dark: 30 64 175;
+    --accent: 37 99 235; --link: 37 99 235; --soft: 239 246 255; --page: #f5f7fb;
+    --th-bg: #eef2f8; --th-text: #475569; --th-line: #dde3ec;
+    --th-sun: 226 232 240; --th-sat: 219 234 254; --th-sum: 227 233 243;
+    --side-bg: #ffffff;
+    --side-text: #0f172a; --side-muted: #64748b; --side-item: #334155;
+    --side-line: #e5e9f0; --side-hover: #f1f5f9;
+    --side-active-bg: #2563eb; --side-active-text: #fff;
+    --side-logo-bg: #2563eb; --side-logo-text: #fff; --side-edge: #e2e8f0;
+    --hero-bg: radial-gradient(circle at 92% 10%, rgba(59, 130, 246, 0.12), transparent 40%), linear-gradient(135deg, #ffffff 0%, #f1f6ff 100%);
+    --hero-text: #0f172a; --hero-muted: #475569;
+    --hero-chip-bg: #dbeafe; --hero-chip-border: #bfdbfe; --hero-chip-text: #1d4ed8;
+    --hero-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 20px rgba(15, 23, 42, 0.06); --hero-edge: #2563eb;
+  }
+
+  [data-theme='tim'] {
+    --ink: 30 27 75; --brand: 79 70 229; --brand-hover: 67 56 202; --brand-dark: 49 46 129;
+    --accent: 91 33 182; --link: 79 70 229; --soft: 238 242 255; --page: #f3f2fb;
+    --th-bg: #312e81; --th-text: #fff; --th-line: rgba(255, 255, 255, 0.12);
+    --th-sun: 75 74 99; --th-sat: 91 33 182; --th-sum: 30 27 75;
+    --side-bg: linear-gradient(180deg, #1e1b4b 0%, #2e2a7a 55%, #4c1d95 100%);
+    --side-text: #fff; --side-muted: rgba(224, 231, 255, 0.7); --side-item: rgba(238, 242, 255, 0.88);
+    --side-line: rgba(255, 255, 255, 0.13); --side-hover: rgba(255, 255, 255, 0.1);
+    --side-active-bg: #fff; --side-active-text: #312e81;
+    --side-logo-bg: rgba(255, 255, 255, 0.16); --side-logo-text: #fff; --side-edge: transparent;
+    --hero-bg: radial-gradient(circle at 88% 12%, rgba(232, 121, 249, 0.3), transparent 42%), linear-gradient(135deg, #1e1b4b 0%, #3730a3 55%, #6d28d9 100%);
+    --hero-text: #fff; --hero-muted: rgba(224, 231, 255, 0.9);
+    --hero-chip-bg: rgba(255, 255, 255, 0.12); --hero-chip-border: rgba(255, 255, 255, 0.2); --hero-chip-text: #e0e7ff;
+    --hero-shadow: 0 10px 30px rgba(49, 46, 129, 0.22); --hero-edge: transparent;
+  }
+
+  [data-theme='than'] {
+    --ink: 31 41 55; --brand: 234 88 12; --brand-hover: 194 65 12; --brand-dark: 31 41 55;
+    --accent: 234 88 12; --link: 194 65 12; --soft: 255 247 237; --page: #f4f4f5;
+    --th-bg: #1f2937; --th-text: #fff; --th-line: rgba(255, 255, 255, 0.1);
+    --th-sun: 75 85 99; --th-sat: 154 52 18; --th-sum: 17 24 39;
+    --side-bg: linear-gradient(180deg, #111827 0%, #1f2937 100%);
+    --side-text: #fff; --side-muted: rgba(229, 231, 235, 0.6); --side-item: rgba(243, 244, 246, 0.86);
+    --side-line: rgba(255, 255, 255, 0.1); --side-hover: rgba(255, 255, 255, 0.08);
+    --side-active-bg: #ea580c; --side-active-text: #fff;
+    --side-logo-bg: #ea580c; --side-logo-text: #fff; --side-edge: transparent;
+    --hero-bg: radial-gradient(circle at 90% 10%, rgba(251, 146, 60, 0.3), transparent 40%), linear-gradient(135deg, #111827 0%, #1f2937 60%, #374151 100%);
+    --hero-text: #fff; --hero-muted: rgba(229, 231, 235, 0.85);
+    --hero-chip-bg: rgba(234, 88, 12, 0.2); --hero-chip-border: rgba(251, 146, 60, 0.4); --hero-chip-text: #fed7aa;
+    --hero-shadow: 0 10px 30px rgba(17, 24, 39, 0.22); --hero-edge: #ea580c;
+  }
+
   body {
-    @apply bg-[#eef2f7] text-slate-800 antialiased;
+    @apply text-slate-800 antialiased;
+    background-color: var(--page);
     font-size: 14.5px;
   }
-  /* Bảng: tiêu đề nền navy chữ trắng in hoa, dòng thoáng, rê chuột đổi màu */
+  /* Bảng: tiêu đề in hoa đậm theo màu giao diện, dòng thoáng, rê chuột đổi màu */
   thead th {
-    @apply bg-[#13304f] text-white text-[11.5px] font-bold uppercase tracking-wide;
+    @apply text-[11.5px] font-bold uppercase tracking-wide;
+    background-color: var(--th-bg);
+    color: var(--th-text);
+    border-color: var(--th-line);
     padding-top: 0.7rem;
     padding-bottom: 0.7rem;
   }
-  tbody tr:hover > td { background-color: rgba(219, 234, 254, 0.35); }
+  tbody tr:hover > td { background-color: rgb(var(--soft) / 0.75); }
 }
 
 @layer components {
@@ -27,23 +120,46 @@
   }
   /* Banner đầu trang */
   .hero {
-    @apply rounded-3xl px-7 py-6 text-white mb-5;
-    background: radial-gradient(circle at 88% 15%, rgba(56, 189, 248, 0.22), transparent 42%), linear-gradient(135deg, #0d2340 0%, #143a63 60%, #17507a 100%);
-    box-shadow: 0 10px 30px rgba(13, 35, 64, 0.18);
+    @apply rounded-3xl px-7 py-6 mb-5;
+    background: var(--hero-bg);
+    background-origin: border-box; /* nền phủ cả viền trái, không bị lặp màu */
+    color: var(--hero-text);
+    box-shadow: var(--hero-shadow);
+    border-left: 6px solid var(--hero-edge);
   }
+  .hero-desc { color: var(--hero-muted); }
+  /* Nút chính trên banner đậm: nền trắng cho nổi (giao diện sáng giữ nút xanh) */
+  html:not([data-theme='sang']) .hero .btn-primary { background: #fff; color: rgb(var(--ink)); }
+  html:not([data-theme='sang']) .hero .btn-primary:hover { background: rgb(var(--soft)); }
   .hero-chip {
-    @apply inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold uppercase tracking-wider text-blue-100;
+    @apply inline-flex items-center gap-1 px-3 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wider;
+    background: var(--hero-chip-bg);
+    border-color: var(--hero-chip-border);
+    color: var(--hero-chip-text);
   }
+
+  /* Menu trái */
+  .side { background: var(--side-bg); color: var(--side-text); border-right: 1px solid var(--side-edge); }
+  .side-line { border-color: var(--side-line) !important; }
+  .side-muted { color: var(--side-muted); }
+  .side-logo { background: var(--side-logo-bg); color: var(--side-logo-text); border: 1px solid var(--side-line); }
+  .side-group { color: var(--side-text); }
+  .side-item { color: var(--side-item); }
+  .side-item:hover { background: var(--side-hover); color: var(--side-text); }
+  .side-item.active { background: var(--side-active-bg); color: var(--side-active-text); font-weight: 700; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12); }
+  .side-btn { @apply px-2.5 py-1 rounded-lg text-xs font-semibold; border: 1px solid var(--side-line); }
+  .side-btn:hover { background: var(--side-hover); }
+
   /* Thẻ số liệu dạng viên thuốc */
   .chip {
     @apply inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-slate-200 text-[13px] text-slate-600 whitespace-nowrap;
   }
   .chip b { @apply text-slate-900 font-bold; }
   .section-no {
-    @apply inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#13304f] text-white text-sm font-bold mr-2;
+    @apply inline-flex items-center justify-center w-7 h-7 rounded-full bg-brand-dark text-white text-sm font-bold mr-2;
   }
   .btn-primary {
-    @apply inline-flex items-center gap-2 px-4 py-2.5 bg-[#17406d] text-white text-sm font-semibold rounded-xl hover:bg-[#0f2a47] disabled:opacity-50 transition-colors shadow-sm;
+    @apply inline-flex items-center gap-2 px-4 py-2.5 bg-brand text-white text-sm font-semibold rounded-xl hover:bg-brand-hover disabled:opacity-50 transition-colors shadow-sm;
   }
   .btn-secondary {
     @apply inline-flex items-center gap-2 px-4 py-2.5 bg-white text-slate-700 text-sm font-semibold rounded-xl border border-slate-300 hover:bg-slate-50 hover:border-slate-400 disabled:opacity-50 transition-colors;
@@ -52,7 +168,7 @@
     @apply inline-flex items-center gap-2 px-3 py-1.5 bg-red-50 text-red-600 text-sm font-semibold rounded-xl hover:bg-red-100 transition-colors;
   }
   .input {
-    @apply w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#17406d]/40 focus:border-[#17406d];
+    @apply w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand/40 focus:border-brand;
   }
   .label {
     @apply block text-xs font-bold text-slate-500 uppercase tracking-wide mb-1;

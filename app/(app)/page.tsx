@@ -31,11 +31,11 @@ export default async function Dashboard() {
       <PageHeader title="Báo cáo tổng quan" desc={`${company?.name ? company.name + ' · ' : ''}Hợp đồng, phụ lục, dữ liệu Sale → Mẫu 08A & Biên bản nghiệm thu · Chấm công GP`} />
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
         {stat.map(([icon, l, v, href]) => (
-          <Link key={l} href={href} className="card !p-4 flex items-center gap-4 hover:border-[#17406d]/40 transition-colors">
-            <span className="w-12 h-12 rounded-2xl bg-[#eef3fa] flex items-center justify-center text-2xl">{icon}</span>
+          <Link key={l} href={href} className="card !p-4 flex items-center gap-4 hover:border-brand/40 transition-colors">
+            <span className="w-12 h-12 rounded-2xl bg-brand-soft flex items-center justify-center text-2xl">{icon}</span>
             <span>
               <span className="block text-xs font-bold text-slate-500 uppercase tracking-wide">{l}</span>
-              <span className="block text-[28px] leading-tight font-extrabold text-[#0f2a47]">{v.toLocaleString('vi-VN')}</span>
+              <span className="block text-[28px] leading-tight font-extrabold text-brand-ink">{v.toLocaleString('vi-VN')}</span>
             </span>
           </Link>
         ))}
@@ -49,7 +49,7 @@ export default async function Dashboard() {
                 <span className={'w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 ' + (s.done ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500')}>
                   {s.done ? '✓' : i + 1}
                 </span>
-                <Link href={s.href} className="hover:text-blue-600 hover:underline">{s.text}</Link>
+                <Link href={s.href} className="hover:text-brand-link hover:underline">{s.text}</Link>
               </li>
             ))}
           </ol>
@@ -62,7 +62,7 @@ export default async function Dashboard() {
             <ul className="text-sm divide-y">
               {recent.map(d => (
                 <li key={d.id} className="py-1.5 flex justify-between gap-2">
-                  <a className="text-blue-600 hover:underline truncate" href={`/api/documents/${d.id}`}>{d.hospital.shortName} / {d.fileName}</a>
+                  <a className="text-brand-link hover:underline truncate" href={`/api/documents/${d.id}`}>{d.hospital.shortName} / {d.fileName}</a>
                   <span className="text-slate-400 text-xs whitespace-nowrap">{d.createdAt.toLocaleString('vi-VN')}</span>
                 </li>
               ))}

@@ -66,7 +66,7 @@ export default function HospitalsPage() {
                 <td>{h.shortName}</td>
                 <td>{h.budgetCode}</td>
                 <td>{h.bbntMode === 'MONTH' ? <span className="badge-amber">Theo tháng</span> : <span className="badge-blue">Theo ngày</span>}</td>
-                <td><Link className="text-blue-600 hover:underline" href={`/hop-dong?hospitalId=${h.id}`}>{h._count?.contracts}</Link></td>
+                <td><Link className="text-brand-link hover:underline" href={`/hop-dong?hospitalId=${h.id}`}>{h._count?.contracts}</Link></td>
                 <td>{h._count?.invoices}</td>
                 <td>{h._count?.documents}</td>
                 <td className="p-3 text-right whitespace-nowrap space-x-1">

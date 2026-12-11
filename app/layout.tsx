@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import './globals.css'
+import { DEFAULT_THEME, THEME_BOOT } from '@/components/theme'
 
 export const metadata: Metadata = {
   title: 'Quản lý Hợp đồng & Biểu mẫu',
@@ -8,8 +9,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="vi">
+    <html lang="vi" data-theme={DEFAULT_THEME} suppressHydrationWarning>
       <head>
+        {/* Giao diện đã chọn (lưu trong trình duyệt) */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
         {/* Font Be Vietnam Pro (trình duyệt tự tải từ Google Fonts; không có mạng thì dùng font hệ thống) */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />

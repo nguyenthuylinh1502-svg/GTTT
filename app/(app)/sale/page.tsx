@@ -17,7 +17,7 @@ export default function SalePage() {
       <PageHeader title="Dữ liệu Sale & Tiền về" desc="Tải file Excel bán hàng: hệ thống nhóm theo số hóa đơn, lấy SỐ LƯỢNG từ file Sale; tên hàng, ĐVT, đơn giá lấy từ danh mục phụ lục của hợp đồng." />
       <div className="flex gap-1 mb-4 border-b">
         {([['upload', 'Tải file Sale'], ['invoices', 'Hóa đơn đã nhập'], ['payments', 'Tiền về tài khoản'], ['files', 'File Sale gốc']] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={'px-4 py-2 text-sm font-medium border-b-2 -mb-px ' + (tab === k ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500')}>{l}</button>
+          <button key={k} onClick={() => setTab(k)} className={'px-4 py-2 text-sm font-medium border-b-2 -mb-px ' + (tab === k ? 'border-brand-link text-brand-link' : 'border-transparent text-slate-500')}>{l}</button>
         ))}
       </div>
       {tab === 'upload' && <UploadTab hospitals={hospitals} onDone={() => setTab('invoices')} />}
@@ -294,7 +294,7 @@ function FilesTab() {
         <tbody>
           {list.map(u => (
             <tr key={u.id} className="border-t">
-              <td className="p-3">{u.fileDeleted ? <span className="text-slate-400 line-through">{u.fileName}</span> : <a className="text-blue-600 hover:underline" href={`/api/sales/uploads/${u.id}`}>{u.fileName}</a>}</td>
+              <td className="p-3">{u.fileDeleted ? <span className="text-slate-400 line-through">{u.fileName}</span> : <a className="text-brand-link hover:underline" href={`/api/sales/uploads/${u.id}`}>{u.fileName}</a>}</td>
               <td>{new Date(u.createdAt).toLocaleString('vi-VN')}</td><td>{u.uploadedBy}</td><td>{u._count.invoices}</td>
               <td className="p-3 text-right">
                 {!u.fileDeleted && <button className="btn-danger" onClick={() => confirm('Xóa file gốc? Dữ liệu hóa đơn vẫn giữ.') && api(`/api/sales/uploads/${u.id}`, { method: 'DELETE' }).then(reload)}><Trash2 size={14} /> Xóa file gốc</button>}

@@ -56,7 +56,7 @@ export function PageHeader({ title, desc, children, chip }: { title: string; des
         <div className="min-w-0">
           {(chip ?? autoChip) && <span className="hero-chip">{chip ?? autoChip}</span>}
           <h2 className="text-2xl md:text-[28px] leading-tight font-extrabold uppercase tracking-tight mt-2.5">{title}</h2>
-          {desc && <p className="text-sm text-blue-100/85 mt-2 max-w-4xl">{desc}</p>}
+          {desc && <p className="text-sm hero-desc mt-2 max-w-4xl">{desc}</p>}
         </div>
         {children && <div className="flex flex-wrap gap-2 flex-shrink-0 items-center">{children}</div>}
       </div>
@@ -84,7 +84,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center overflow-y-auto p-6" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className={'bg-white rounded-2xl shadow-2xl w-full overflow-hidden ' + (wide ? 'max-w-6xl' : 'max-w-2xl')}>
-        <div className="flex items-center justify-between px-5 py-3.5 bg-[#13304f] text-white">
+        <div className="flex items-center justify-between px-5 py-3.5 bg-brand-dark text-white">
           <h2 className="font-bold">{title}</h2>
           <button onClick={onClose} className="p-1 rounded hover:bg-white/15" aria-label="Đóng">
             <X size={18} />
@@ -121,7 +121,7 @@ export function RefreshButton({ onClick, loading }: { onClick: () => void; loadi
 export function CardHead({ title, onReload, loading, children }: { title: React.ReactNode; onReload?: () => void; loading?: boolean; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
-      <h2 className="font-bold text-[16px] text-[#0f2a47] flex items-center">{title}</h2>
+      <h2 className="font-bold text-[16px] text-brand-ink flex items-center">{title}</h2>
       <div className="flex items-center gap-2">
         {children}
         {onReload && <RefreshButton onClick={onReload} loading={loading} />}

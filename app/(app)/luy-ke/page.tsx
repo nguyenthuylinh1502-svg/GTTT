@@ -129,7 +129,7 @@ export default function LuyKePage() {
                         {cs.map(r => (
                           <tr key={r.contractId} className="border-t align-top">
                             <td className="px-2 py-1.5 pl-8">
-                              <Link href={`/hop-dong/${r.contractId}`} className="text-blue-600 hover:underline">{r.contractNumber}</Link>
+                              <Link href={`/hop-dong/${r.contractId}`} className="text-brand-link hover:underline">{r.contractNumber}</Link>
                               <div className="text-xs text-slate-500">{r.signingDate ? dmy(r.signingDate) : ''} · {r.invoiceCount} hóa đơn{r.baseDate ? ' sau mốc' : ''}</div>
                             </td>
                             <td className="px-2 py-1.5">

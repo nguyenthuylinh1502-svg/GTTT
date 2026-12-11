@@ -123,7 +123,7 @@ export function ImportDocs({ contractId, hospitalId, onDone, compact }: { contra
                   </div>
                 )}
                 {r.status === 'ok' && r.contractId && !contractId && (
-                  <Link href={`/hop-dong/${r.contractId}`} className="text-xs text-blue-600 hover:underline">Mở hợp đồng →</Link>
+                  <Link href={`/hop-dong/${r.contractId}`} className="text-xs text-brand-link hover:underline">Mở hợp đồng →</Link>
                 )}
               </div>
             </div>
