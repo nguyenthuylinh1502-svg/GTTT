@@ -18,7 +18,6 @@ export const DEFAULT_RULES = {
   newHireOfficeDays: 3, // NV mới: 3 ngày đầu check tại VP vẫn tính
   officeProvinces: ['Hà Nội', 'Thanh Hóa', 'Nghệ An', 'Hải Phòng'],
   homeMeetingGroups: [] as string[], // nhóm được họp/giao ban tại nhà riêng dù địa bàn có VP
-  noTimeCheck: [] as string[], // mã NV (thường là QL) không xét giờ check sáng / chiều
   holidays: [] as string[], // ngày lễ thêm trong tháng (Tết, Giỗ Tổ, nghỉ bù...) — lễ cố định máy tự có
 }
 
@@ -364,12 +363,10 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
         if (!amOk && amCalls.length && amOnTime && nCalls >= need) { amOk = true; why.push('Call team ghi nghỉ sáng do call chưa duyệt kịp → vẫn tính') }
         if (!sat && !pmOk && pmInWin && nCalls >= need) { pmOk = true; why.push('Call team ghi nghỉ chiều do call chưa duyệt kịp → vẫn tính') }
       }
-      // Hạ công theo quy định giờ
-      const noTime = (rules.noTimeCheck ?? []).some(c => c.trim() && c.trim() === emp.code)
-      if (noTime) why.push('NV không xét giờ check (theo quy tắc tháng)')
-      if (amOk && amCalls.length && !amOnTime && !amLeave && !noTime) { amOk = false; why.push(`Sáng check lúc ${amFirst ? hm(amFirst.at) : am.first} — sau ${rules.amLatest}`) }
-      if (amOk && !amCalls.length && !noTime) { amOk = false; why.push('Sáng không có call') }
-      if (!sat && pmOk && !pmInWin && !pmLeave && !noTime) { pmOk = false; why.push(pmCalls.length ? `Chiều không có call trong ${rules.pmFrom}–${rules.pmTo}` : 'Chiều không có call') }
+      // Hạ công theo quy định giờ — áp dụng cho tất cả (kể cả quản lý, ngày họp / đào tạo / giao ban)
+      if (amOk && amCalls.length && !amOnTime && !amLeave) { amOk = false; why.push(`Sáng check lúc ${amFirst ? hm(amFirst.at) : am.first} — sau ${rules.amLatest}`) }
+      if (amOk && !amCalls.length) { amOk = false; why.push('Sáng không có call') }
+      if (!sat && pmOk && !pmInWin && !pmLeave) { pmOk = false; why.push(pmCalls.length ? `Chiều không có call trong ${rules.pmFrom}–${rules.pmTo}` : 'Chiều không có call') }
       // Không đủ số call: bỏ buổi có ít call hơn
       // Chỉ làm 1 buổi (buổi kia nghỉ / phép / Ro) → chỉ cần nửa số call
       const amWork = amOk && !amLeave, pmWork = pmOk && !pmLeave

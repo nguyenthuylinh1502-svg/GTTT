@@ -466,7 +466,6 @@ const RULE_FIELDS: { k: string; label: string; type: 'num' | 'time' | 'bool' | '
   { k: 'roleplayCalls', label: '1 roleplay = số call', type: 'num' },
   { k: 'countExpired', label: 'Tự tính call "Hết hạn duyệt"', type: 'bool', hint: 'Mặc định KHÔNG — chỉ tính call Đã duyệt; ca QL duyệt ngoài thì sửa tay từng ô' },
   { k: 'holidays', label: 'Ngày lễ thêm trong tháng (Tết, Giỗ Tổ, nghỉ bù…)', type: 'list', hint: 'Ghi số ngày, cách nhau dấu phẩy. VD Tết: 16, 17, 18, 19, 20. Lễ cố định 1/1, 30/4, 1/5, 2/9, 24/11 và ngày lễ trong file call team máy tự có, không cần ghi.' },
-  { k: 'noTimeCheck', label: 'Mã NV được miễn xét giờ check (trường hợp riêng)', type: 'list', hint: 'Ghi mã NV, cách nhau dấu phẩy. Chỉ ghi người được duyệt miễn riêng — những người này không bị trừ vì check sáng muộn / không check chiều.' },
 ]
 
 function RulesCard({ data, month, year, approved, reload, loading }: { data: Data; month: number; year: number; approved: boolean; reload: () => void; loading: boolean }) {
@@ -501,7 +500,7 @@ function RulesCard({ data, month, year, approved, reload, loading }: { data: Dat
           {!approved && <div className="flex gap-2"><button className="btn-primary" onClick={() => save()}>Lưu quy tắc</button><button className="btn-secondary" onClick={() => save(true)}><RotateCcw size={14} /> Về mặc định</button></div>}
           <div className="text-xs text-slate-500 space-y-0.5">
             <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi call chi tiết: buổi sáng cần ≥1 check Đạt (trước giờ quy định), buổi chiều cần ≥1 check trong khung giờ — có là tính công.</p>
-            <p>• Quản lý cũng xét giờ check sáng / chiều như mọi người, chỉ cần 1 call / ngày. Mã NV ghi ở ô &quot;được miễn xét giờ check&quot; thì bỏ qua giờ check.</p>
+            <p>• Giờ check sáng / chiều áp dụng cho tất cả, kể cả quản lý (quản lý chỉ cần 1 call / ngày). Trường hợp được duyệt ngoài thì sửa tay từng ô.</p>
             <p>• Ngày họp nhóm (file KQ GP), đơn đi họp / đào tạo, giao ban tại VP, đào tạo T7 đạt: vẫn xét giờ check như ngày thường, chỉ khác số call cần (ô &quot;Số call ngày họp nhóm / đào tạo&quot;).</p>
             <p>• Thiếu số call: máy KHÔNG tự trừ, chỉ đánh ⚠ để bạn quyết định (làm 1 buổi thì chỉ cần nửa số call; ngày họp / đào tạo / giao ban tính theo số call riêng). Lọc &quot;Cần xem ⚠&quot; để xem nhanh.</p>
             <p>• Chỉ tính call &quot;Đã duyệt&quot;; call di chuyển / thể thao / bếp ăn không tính; roleplay cộng thêm call; ngày họp nhóm / đào tạo T7 đạt chỉ cần 2 call.</p>
