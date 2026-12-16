@@ -459,7 +459,7 @@ const RULE_FIELDS: { k: string; label: string; type: 'num' | 'time' | 'bool' | '
   { k: 'minCallsAffectsWork', label: 'Thiếu số call thì trừ công', type: 'bool', hint: 'Mặc định KHÔNG (theo bản v2): mỗi buổi có ≥1 check Đạt là tính công, số call chỉ ghi chú KPI' },
   { k: 'minCallsDay', label: 'Số call tối thiểu / ngày (KPI)', type: 'num' },
   { k: 'minCallsSat', label: 'Số call thứ 7 (không đào tạo)', type: 'num' },
-  { k: 'minCallsSpecial', label: 'Số call ngày họp nhóm / đào tạo', type: 'num' },
+  { k: 'minCallsSpecial', label: 'Số call ngày họp nhóm / đào tạo / giao ban', type: 'num', hint: 'Ngày này vẫn xét giờ check như thường' },
   { k: 'amLatest', label: 'Sáng: check trước', type: 'time' },
   { k: 'pmFrom', label: 'Chiều: check từ', type: 'time' },
   { k: 'pmTo', label: 'Chiều: check đến', type: 'time' },
@@ -501,8 +501,9 @@ function RulesCard({ data, month, year, approved, reload, loading }: { data: Dat
           {!approved && <div className="flex gap-2"><button className="btn-primary" onClick={() => save()}>Lưu quy tắc</button><button className="btn-secondary" onClick={() => save(true)}><RotateCcw size={14} /> Về mặc định</button></div>}
           <div className="text-xs text-slate-500 space-y-0.5">
             <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi call chi tiết: buổi sáng cần ≥1 check Đạt (trước giờ quy định), buổi chiều cần ≥1 check trong khung giờ — có là tính công.</p>
-            <p>• Quản lý: vẫn xét buổi sáng (check muộn / không có call sáng → Ro sáng), không xét khung giờ chiều. Mã NV ghi ở ô &quot;không xét giờ check&quot; thì bỏ qua cả hai. Buổi có lịch họp (file KQ GP) hoặc đơn họp / đào tạo cũng không xét giờ.</p>
-            <p>• Thiếu số call: máy KHÔNG tự trừ, chỉ đánh ⚠ để bạn quyết định (làm 1 buổi thì chỉ cần nửa số call; ngày họp / giao ban không đánh). Lọc &quot;Cần xem ⚠&quot; để xem nhanh.</p>
+            <p>• Quản lý: vẫn xét buổi sáng (check muộn / không có call sáng → Ro sáng), không xét khung giờ chiều. Mã NV ghi ở ô &quot;không xét giờ check&quot; thì bỏ qua cả hai.</p>
+            <p>• Ngày họp nhóm (file KQ GP), đơn đi họp / đào tạo, giao ban tại VP, đào tạo T7 đạt: vẫn xét giờ check như ngày thường, chỉ khác số call cần (ô &quot;Số call ngày họp nhóm / đào tạo&quot;).</p>
+            <p>• Thiếu số call: máy KHÔNG tự trừ, chỉ đánh ⚠ để bạn quyết định (làm 1 buổi thì chỉ cần nửa số call; ngày họp / đào tạo / giao ban tính theo số call riêng). Lọc &quot;Cần xem ⚠&quot; để xem nhanh.</p>
             <p>• Chỉ tính call &quot;Đã duyệt&quot;; call di chuyển / thể thao / bếp ăn không tính; roleplay cộng thêm call; ngày họp nhóm / đào tạo T7 đạt chỉ cần 2 call.</p>
             <p>• Chưa tự kiểm tra nơi check (họp / giao ban phải check tại VP ở tỉnh có VP; NV mới 3 ngày đầu check VP) — các ca này xem danh sách call trong ô và sửa tay.</p>
             <p>• Đơn nghỉ (Đã duyệt / Đã chỉnh sửa): nghỉ phép → P (thử việc → Ro), việc riêng có lương → R, không lương → Ro, thai sản → TS; thứ 7 tính nửa ngày (x/2, Ro/2, P/2). Đơn đi học / đào tạo / công tác không tự cho công — máy xét theo call team + call và đánh ⚠ nếu ra Ro.</p>

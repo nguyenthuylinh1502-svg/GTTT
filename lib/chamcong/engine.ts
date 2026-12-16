@@ -288,9 +288,9 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       let amLeave: { sym: string; work?: boolean } | null = null
       let pmLeave: { sym: string; work?: boolean } | null = null
       let workLeave = ''
-      let meetAm = meeting === 'AM' || meeting === 'FULL', meetPm = meeting === 'PM' || meeting === 'FULL' // buổi họp: không xét giờ check
+      let meetLeave = false // đơn đi họp / đào tạo / giao ban: vẫn xét giờ check, chỉ đổi số call cần
       for (const l of leaves) {
-        if (WORK_LEAVE.test(norm(l.type)) && /hop|giao ban|dao tao|tap huan|\bhoc\b|hoi thao|training/.test(norm(l.reason))) { if (l.half !== 'PM') meetAm = true; if (l.half !== 'AM') meetPm = true }
+        if (WORK_LEAVE.test(norm(l.type)) && /hop|giao ban|dao tao|tap huan|\bhoc\b|hoi thao|training/.test(norm(l.reason))) meetLeave = true
         if (WORK_LEAVE.test(norm(l.type))) { workLeave = `Đơn "${l.type}" ${l.half === 'AM' ? 'buổi sáng' : l.half === 'PM' ? 'buổi chiều' : 'cả ngày'}${l.reason ? ` (${l.reason})` : ''}`; continue }
         const s = leaveSymbol(l, emp)
         if (!s) continue
@@ -309,7 +309,9 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       }
 
       // 5. Đánh giá call: nền = call team (app TCKH), soi call chi tiết để hạ công
-      const special = !!meeting || (sat && !!training && /dat/.test(norm(training.result)))
+      const meetLike = calls.filter(c => c.kind === 'VP' || c.kind === 'NR').length >= 2 // giao ban / họp tại VP hoặc online
+      // Ngày họp nhóm / đào tạo / giao ban: vẫn xét giờ check như thường, chỉ cần ít call hơn
+      const special = !!meeting || meetLeave || (meetLike && !sat) || (sat && !!training && /dat/.test(norm(training.result)))
       const newHireOffice = !!emp.startDay && d < emp.startDay + rules.newHireOfficeDays + 2
       const allowHome = !emp.hasOffice || rules.homeMeetingGroups.some(g => norm(g) && gk.includes(norm(g)))
       const valid = calls.filter(c => c.kind !== 'BO')
@@ -336,6 +338,8 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       if (ignored) why.push(`${ignored} call di chuyển / thể thao / bếp ăn (không tính)`)
       if (roles) why.push(`Roleplay ${roles} lần = +${roles * rules.roleplayCalls} call`)
       if (meeting) why.push(`Họp nhóm ${meeting === 'AM' ? 'buổi sáng' : meeting === 'PM' ? 'buổi chiều' : 'cả ngày'} — chỉ cần ${rules.minCallsSpecial} call`)
+      else if (meetLeave) why.push(`Đơn đi họp / đào tạo — chỉ cần ${rules.minCallsSpecial} call (vẫn xét giờ check)`)
+      else if (meetLike && !sat) why.push(`Giao ban / họp tại VP — chỉ cần ${rules.minCallsSpecial} call (vẫn xét giờ check)`)
       if (training) why.push(`Đào tạo T7: ${training.result}`)
       why.push(`${nCalls} call (sáng ${am.n}${am.first ? ' từ ' + am.first : ''}, chiều ${pm.n}${pm.first ? ' từ ' + pm.first : ''}) — cần ${need}${emp.isManager ? ' (quản lý)' : ''}`)
 
@@ -363,17 +367,16 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       // Hạ công theo quy định giờ
       const noTime = (rules.noTimeCheck ?? []).some(c => c.trim() && c.trim() === emp.code)
       if (noTime) why.push('NV không xét giờ check (theo quy tắc tháng)')
-      if (amOk && amCalls.length && !amOnTime && !amLeave && !noTime && !meetAm) { amOk = false; why.push(`Sáng check lúc ${amFirst ? hm(amFirst.at) : am.first} — sau ${rules.amLatest}`) }
-      if (amOk && !amCalls.length && !noTime && !meetAm) { amOk = false; why.push('Sáng không có call') }
-      if (!sat && pmOk && !pmInWin && !pmLeave && !noTime && !meetPm && !emp.isManager) { pmOk = false; why.push(pmCalls.length ? `Chiều không có call trong ${rules.pmFrom}–${rules.pmTo}` : 'Chiều không có call') }
+      if (amOk && amCalls.length && !amOnTime && !amLeave && !noTime) { amOk = false; why.push(`Sáng check lúc ${amFirst ? hm(amFirst.at) : am.first} — sau ${rules.amLatest}`) }
+      if (amOk && !amCalls.length && !noTime) { amOk = false; why.push('Sáng không có call') }
+      if (!sat && pmOk && !pmInWin && !pmLeave && !noTime) { pmOk = false; why.push(pmCalls.length ? `Chiều không có call trong ${rules.pmFrom}–${rules.pmTo}` : 'Chiều không có call') }
       // Không đủ số call: bỏ buổi có ít call hơn
-      const meetLike = valid.filter(c => c.kind === 'VP' || c.kind === 'NR').length >= 2 // giao ban / họp tại VP hoặc online
       // Chỉ làm 1 buổi (buổi kia nghỉ / phép / Ro) → chỉ cần nửa số call
       const amWork = amOk && !amLeave, pmWork = pmOk && !pmLeave
       const needNow = !sat && amWork !== pmWork ? Math.ceil(need / 2) : need
       if (!rules.minCallsAffectsWork && nCalls < needNow && (amWork || pmWork)) {
         const fewer = sat ? 'Ro/2' : amWork && pmWork ? (pmCalls.length < amCalls.length ? 'x/Ro' : 'Ro/x') : amWork ? 'buổi sáng → Ro' : 'buổi chiều → Ro'
-        if (!special && !meetLike && !emp.isManager && nCalls > 0) why.push(`⚠ Thiếu call: ${nCalls}/${needNow}${needNow < need ? ' (làm 1 buổi)' : ''} — máy chưa trừ; nếu trừ thì thường bỏ buổi ít call hơn (${fewer})`)
+        if (!special && !emp.isManager && nCalls > 0) why.push(`⚠ Thiếu call: ${nCalls}/${needNow}${needNow < need ? ' (làm 1 buổi)' : ''} — máy chưa trừ; nếu trừ thì thường bỏ buổi ít call hơn (${fewer})`)
         else why.push(`KPI: ${nCalls}/${needNow} call — chỉ ghi chú, không trừ công`)
       }
       if (rules.minCallsAffectsWork && nCalls < needNow && (amWork || pmWork)) {
