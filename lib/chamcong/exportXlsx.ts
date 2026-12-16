@@ -3,7 +3,7 @@
 // file mở ở đâu cũng thấy số, và tháng sau tải lại làm "bảng tháng trước" được.
 import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
-import { cellReason, needsNote, type GridDay, type GridRow } from './service'
+import { cellReason, exportNote, type GridDay, type GridRow } from './service'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 export function colName(i: number): string {
@@ -169,7 +169,7 @@ export function buildAttendanceXlsx(grid: GridRow[], month: number, year: number
       const s = color ?? (isSun(d) ? S.sun : S.day)
       if (cell?.v) str(c, cell.v, s)
       else blank(c, s)
-      if (needsNote(cell)) {
+      if (exportNote(cell)) {
         const text = cellReason(cell)
         notes.push({ ref: `${c}${r}`, row0: r - 1, col0: 1 + d, text })
         detail.push({ code: g.code, name: g.name, group: g.group, d, c: cell, text })

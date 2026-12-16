@@ -265,7 +265,7 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
           <select className="input w-64" value={filter} onChange={e => setFilter(e.target.value as any)}>
             <option value="all">Tất cả nhân viên</option>
             <option value="edited">Có ô đã sửa tay ({nEdited})</option>
-            <option value="flag">Cần xem: call hết hạn duyệt… ({nFlag})</option>
+            <option value="flag">Cần xem ⚠: hết hạn duyệt, thiếu call, đi học / công tác… ({nFlag})</option>
           </select>
         </div>
         {!approved && (
@@ -465,6 +465,8 @@ const RULE_FIELDS: { k: string; label: string; type: 'num' | 'time' | 'bool' | '
   { k: 'pmTo', label: 'Chiều: check đến', type: 'time' },
   { k: 'roleplayCalls', label: '1 roleplay = số call', type: 'num' },
   { k: 'countExpired', label: 'Tự tính call "Hết hạn duyệt"', type: 'bool', hint: 'Mặc định KHÔNG — chỉ tính call Đã duyệt; ca QL duyệt ngoài thì sửa tay từng ô' },
+  { k: 'holidays', label: 'Ngày lễ thêm trong tháng (Tết, Giỗ Tổ, nghỉ bù…)', type: 'list', hint: 'Ghi số ngày, cách nhau dấu phẩy. VD Tết: 16, 17, 18, 19, 20. Lễ cố định 1/1, 30/4, 1/5, 2/9, 24/11 và ngày lễ trong file call team máy tự có, không cần ghi.' },
+  { k: 'noTimeCheck', label: 'Mã NV không xét giờ check (quản lý được miễn…)', type: 'list', hint: 'Ghi mã NV, cách nhau dấu phẩy. Những người này không bị trừ vì check sáng muộn / không check chiều.' },
 ]
 
 function RulesCard({ data, month, year, approved, reload, loading }: { data: Data; month: number; year: number; approved: boolean; reload: () => void; loading: boolean }) {
@@ -498,10 +500,13 @@ function RulesCard({ data, month, year, approved, reload, loading }: { data: Dat
           {msg && <Alert kind={msg.kind}>{msg.t}</Alert>}
           {!approved && <div className="flex gap-2"><button className="btn-primary" onClick={() => save()}>Lưu quy tắc</button><button className="btn-secondary" onClick={() => save(true)}><RotateCcw size={14} /> Về mặc định</button></div>}
           <div className="text-xs text-slate-500 space-y-0.5">
-            <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi call chi tiết: buổi sáng cần ≥1 check Đạt (trước giờ quy định), buổi chiều cần ≥1 check trong khung giờ — có là tính công. Số call/ngày chỉ ghi chú KPI (bật ô "Thiếu số call thì trừ công" nếu muốn trừ).</p>
+            <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi call chi tiết: buổi sáng cần ≥1 check Đạt (trước giờ quy định), buổi chiều cần ≥1 check trong khung giờ — có là tính công.</p>
+            <p>• Quản lý: vẫn xét buổi sáng (check muộn / không có call sáng → Ro sáng), không xét khung giờ chiều. Mã NV ghi ở ô &quot;không xét giờ check&quot; thì bỏ qua cả hai. Buổi có lịch họp (file KQ GP) hoặc đơn họp / đào tạo cũng không xét giờ.</p>
+            <p>• Thiếu số call: máy KHÔNG tự trừ, chỉ đánh ⚠ để bạn quyết định (làm 1 buổi thì chỉ cần nửa số call; ngày họp / giao ban không đánh). Lọc &quot;Cần xem ⚠&quot; để xem nhanh.</p>
             <p>• Chỉ tính call &quot;Đã duyệt&quot;; call di chuyển / thể thao / bếp ăn không tính; roleplay cộng thêm call; ngày họp nhóm / đào tạo T7 đạt chỉ cần 2 call.</p>
             <p>• Chưa tự kiểm tra nơi check (họp / giao ban phải check tại VP ở tỉnh có VP; NV mới 3 ngày đầu check VP) — các ca này xem danh sách call trong ô và sửa tay.</p>
-            <p>• Đơn nghỉ (Đã duyệt / Đã chỉnh sửa): nghỉ phép → P (thử việc → Ro), việc riêng có lương → R, không lương → Ro, thai sản → TS; thứ 7 tính nửa ngày (x/2, Ro/2, P/2).</p>
+            <p>• Đơn nghỉ (Đã duyệt / Đã chỉnh sửa): nghỉ phép → P (thử việc → Ro), việc riêng có lương → R, không lương → Ro, thai sản → TS; thứ 7 tính nửa ngày (x/2, Ro/2, P/2). Đơn đi học / đào tạo / công tác không tự cho công — máy xét theo call team + call và đánh ⚠ nếu ra Ro.</p>
+            <p>• Ngày lễ: chính thức → L, thử việc → Ro. Tự bỏ khỏi bảng: NV cuối tháng trước đã để trống mà tháng này không có call / call team / đơn; NV nghỉ việc trong tháng mà trước ngày nghỉ không có gì.</p>
           </div>
         </div>
       )}

@@ -18,6 +18,16 @@ export const DEFAULT_RULES = {
   newHireOfficeDays: 3, // NV mới: 3 ngày đầu check tại VP vẫn tính
   officeProvinces: ['Hà Nội', 'Thanh Hóa', 'Nghệ An', 'Hải Phòng'],
   homeMeetingGroups: [] as string[], // nhóm được họp/giao ban tại nhà riêng dù địa bàn có VP
+  noTimeCheck: [] as string[], // mã NV (thường là QL) không xét giờ check sáng / chiều
+  holidays: [] as string[], // ngày lễ thêm trong tháng (Tết, Giỗ Tổ, nghỉ bù...) — lễ cố định máy tự có
+}
+
+/** Lễ dương lịch cố định (Bộ luật Lao động + Ngày Văn hóa Việt Nam 24/11 từ 2026). Tết, Giỗ Tổ, nghỉ bù: nhập ở quy tắc tháng. */
+export function fixedHolidays(month: number, year: number): number[] {
+  const f: Record<number, number[]> = { 1: [1], 4: [30], 5: [1], 9: [2] }
+  const out = [...(f[month] ?? [])]
+  if (month === 11 && year >= 2026) out.push(24)
+  return out
 }
 export type Rules = typeof DEFAULT_RULES
 
@@ -37,6 +47,7 @@ export interface EmpInfo {
   startDay: number | null // vào làm trong tháng (ngày)
   endDay: number | null // nghỉ việc trong tháng (ngày cuối)
   maternityFrom: number | null // thai sản từ ngày (0 = từ trước tháng)
+  newHire: boolean
   phepThang: number
   phepTonTruoc: number
   notes: string[]
@@ -106,12 +117,13 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
     const quit = quitBy.get(code) ?? null
     if (quit && quit < first) continue // đã nghỉ trước kỳ
     const notes: string[] = []
-    let status = r?.status || p?.status || 'Chính thức'
+    const hire = note?.newHires.find(x => x.code === code)
+    const newHire = !!hire && !p
+    let status = r?.status && p?.status && norm(p.status).startsWith(norm(r.status)) ? p.status : r?.status || p?.status || (newHire ? 'Thử việc' : 'Chính thức')
     const tv = note?.tvLai.find(x => x.code === code)
     if (tv && tv.date && tv.date <= last) status = 'Thử việc lại'
     const off = note?.official.find(x => x.code === code)
     if (off && off.date && off.date <= last && !/thu viec lai/.test(norm(status))) { if (norm(status) !== 'chinh thuc') notes.push(`Lên chính thức từ ${off.date.getDate()}/${off.date.getMonth() + 1}`); status = 'Chính thức' }
-    const hire = note?.newHires.find(x => x.code === code)
     const startDay = hire && inMonth(hire.date) ? hire.date!.getDate() : null
     if (startDay) notes.push(`NV mới, nhận việc ${startDay}/${month}`)
     const endDay = quit && inMonth(quit) ? quit.getDate() : null
@@ -128,12 +140,14 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
     const s = norm(status)
     const join = inp.joinDates?.[code]
     const underYear = !!join && (last.getTime() - join.getTime()) / 86400000 < 365
-    const leaveEligible = s === 'chinh thuc' || (s === 'thu viec lai' && !underYear)
-    if (s === 'thu viec lai') notes.push(underYear ? 'TV lại < 1 năm: không tính phép, lễ' : 'TV lại > 1 năm: có phép như chính thức')
+    const tvLai = /^thu viec lai/.test(s)
+    const tvLaiOver = tvLai && (/tren 1 nam/.test(s) || (!/duoi 1 nam/.test(s) && !underYear))
+    const leaveEligible = s === 'chinh thuc' || tvLaiOver
+    if (tvLai) notes.push(tvLaiOver ? 'TV lại > 1 năm: có phép như chính thức' : 'TV lại < 1 năm: không tính phép, lễ')
     const phepTonTruoc = samePeriod ? p?.phepTonTruoc ?? 0 : p?.phepTonSau ?? 0
     out.push({
       code, name: p?.name || r?.name || t?.name || code, order: p?.order ?? 1000 + out.length, group: t?.group ?? '', position, status,
-      province, hasOffice, isManager, leaveEligible, startDay, endDay, maternityFrom,
+      province, hasOffice, isManager, leaveEligible, startDay, endDay, maternityFrom, newHire,
       phepThang: leaveEligible ? 1 : 0, phepTonTruoc: leaveEligible ? phepTonTruoc : 0, notes,
     })
   }
@@ -143,6 +157,7 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
 // ─── Tính từng ngày ───────────────────────────────────────────────────────────
 
 const LEAVE_OK = /da duyet|da chinh sua/
+const WORK_LEAVE = /hoc|dao tao|cong tac/ // đơn đi học / đào tạo / công tác: không tự cho công, xét theo call team + call
 
 function leaveSymbol(l: LeaveRec, emp: EmpInfo): { sym: string; work?: boolean } | null {
   const t = norm(l.type)
@@ -152,14 +167,17 @@ function leaveSymbol(l: LeaveRec, emp: EmpInfo): { sym: string; work?: boolean }
   if (/online/.test(t)) return { sym: 'ONL' }
   if (/om|bhxh/.test(t)) return { sym: 'Ô' }
   if (/thai san/.test(t)) return { sym: 'TS' }
-  if (/hoc|dao tao|cong tac/.test(t)) return { sym: 'x', work: true }
   if (/lam bu/.test(t)) return { sym: 'B' }
   return null
 }
 
 const join = (a: string, b: string) => (a === b ? a : canonical(`${a}/${b}`))
 
-export function calculate(inp: EngineInput): EmpResult[] {
+export interface Dropped { code: string; name: string; reason: string }
+
+export function calculate(inp: EngineInput): EmpResult[] { return calculateWithInfo(inp).results }
+
+export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dropped: Dropped[] } {
   const rules: Rules = { ...DEFAULT_RULES, ...inp.rules }
   const { month, year } = inp
   const N = daysInMonth(month, year)
@@ -187,7 +205,13 @@ export function calculate(inp: EngineInput): EmpResult[] {
   const roleBy = new Map<string, number>()
   for (const r of inp.roleplays) if (!/khong dat/.test(norm(r.status))) roleBy.set(`${r.code}-${r.day}`, (roleBy.get(`${r.code}-${r.day}`) ?? 0) + 1)
   const teamBy = new Map(inp.team.map(t => [t.code, t]))
-  const holidays = new Set(inp.team.flatMap(t => t.holidays))
+  const holidays = new Set([...inp.team.flatMap(t => t.holidays), ...fixedHolidays(month, year), ...(rules.holidays ?? []).map(Number).filter(n => n >= 1 && n <= N)])
+  const anyCallDays = new Map<string, Set<number>>() // ngày có bất kỳ call nào (mọi trạng thái)
+  for (const c of inp.calls) { if (!anyCallDays.has(c.code)) anyCallDays.set(c.code, new Set()); anyCallDays.get(c.code)!.add(c.day) }
+  const hasLeave = new Set(inp.leaves.map(l => l.code))
+  const prevBy = new Map((inp.prev?.employees ?? []).map(e => [e.code, e]))
+  const samePeriod = !!inp.prev && inp.prev.month === month && inp.prev.year === year
+  const dropped: Dropped[] = []
   const meetBy = new Map<string, Half>()
   for (const m of inp.meetings) {
     const k = `${m.key}-${m.day}`
@@ -195,10 +219,42 @@ export function calculate(inp: EngineInput): EmpResult[] {
     meetBy.set(k, old && old !== m.half ? 'FULL' : m.half)
   }
 
-  return emps.map(emp => {
+  const results: EmpResult[] = []
+  for (const emp of emps) {
     const team = teamBy.get(emp.code)
-    const gk = team ? groupKey(team.group) : ''
+    const callDays = anyCallDays.get(emp.code) ?? new Set<number>()
+    const okDay = (d: number) => !!callsBy.get(`${emp.code}-${d}`)?.length
+    // Đã nghỉ từ tháng trước: cuối dòng bảng tháng trước để trống + tháng này không có call / call team / đơn
+    const pv = prevBy.get(emp.code)
+    const teamWorked = !!team && !team.noCall // call team có ghi ngày làm
+    if (pv && !samePeriod && !teamWorked && !callDays.size && !hasLeave.has(emp.code) && emp.maternityFrom == null && !emp.startDay) {
+      const pd = new Date(inp.prev!.year, inp.prev!.month - 1, 1)
+      const work = pv.days.map((v, i) => ({ v, dow: new Date(pd.getFullYear(), pd.getMonth(), i + 1).getDay(), ok: i < daysInMonth(pd.getMonth() + 1, pd.getFullYear()) })).filter(x => x.ok && x.dow !== 0)
+      if (work.slice(-5).every(x => !x.v)) { dropped.push({ code: emp.code, name: emp.name, reason: 'cuối tháng trước đã để trống, tháng này không có call / call team / đơn' }); continue }
+    }
+    // Nghỉ việc trong tháng mà trước ngày nghỉ không có call đã duyệt / call team / đơn nào → bỏ khỏi bảng
     const quitLeave = Math.min(...(inp.leaves.filter(l => l.code === emp.code && /^nghi viec$/.test(norm(l.type)) && LEAVE_OK.test(norm(l.status))).map(l => l.day)), 99)
+    const quitAt = Math.min(emp.endDay || 99, quitLeave)
+    if (quitAt < 99 && !teamWorked && emp.maternityFrom == null && ![...callDays].some(d => d < quitAt && okDay(d))
+      && !inp.leaves.some(l => l.code === emp.code && l.day < quitAt && !/^nghi viec$/.test(norm(l.type)))) {
+      dropped.push({ code: emp.code, name: emp.name, reason: `nghỉ việc ${quitAt}/${month}, trước đó trong tháng không có call / call team / đơn` }); continue
+    }
+    if (!teamWorked && !callDays.size && !hasLeave.has(emp.code)) emp.notes.push(team ? '⚠ Tháng này không có call, call team ghi "chưa thực hiện call" — kiểm tra, nhập tay' : '⚠ Tháng này không có call và không có trong call team — kiểm tra, nhập tay')
+    // NV mới: note ghi ngày nhận việc nhưng ngày đó chưa có call nào → tính từ ngày đầu có call
+    let startDay = emp.startDay
+    if (startDay && !callDays.has(startDay)) {
+      const first = [...callDays].filter(d => d > startDay!).sort((a, b) => a - b)[0]
+      if (first) { emp.notes.push(`Note ghi nhận việc ${startDay}/${month}, ngày đầu có call ${first}/${month}`); startDay = first }
+    }
+    // Thai sản kéo từ trước: ngày có call đầu tiên = đi làm lại
+    const workDays = Array.from({ length: N }, (_, i) => i + 1).filter(d => new Date(year, month - 1, d).getDay() !== 0)
+    const backDay = emp.maternityFrom === 0 ? workDays.find(d => {
+      if (!okDay(d)) return false
+      const rest = workDays.filter(x => x > d)
+      return !rest.length || rest.filter(okDay).length >= rest.length / 2
+    }) ?? null : null
+    if (backDay) emp.notes.push(`Đi làm lại sau thai sản từ ${backDay}/${month}`)
+    const gk = team ? groupKey(team.group) : ''
     const days: (DayCell | null)[] = []
     for (let d = 1; d <= N; d++) {
       const date = new Date(year, month - 1, d)
@@ -212,9 +268,13 @@ export function calculate(inp: EngineInput): EmpResult[] {
       const teamMark = team ? (team.noCall ? 'chưa call' : team.off.includes(d) ? 'Ro' : team.am.includes(d) ? 'x/Ro' : team.pm.includes(d) ? 'Ro/x' : 'x') : undefined
       const cell = (v: string, extra: Partial<DayCell> = {}): DayCell => ({ v, color, why, calls: 0, team: teamMark, ...extra })
 
-      // 1. Chưa vào làm / đã nghỉ việc
-      if ((emp.startDay && d < emp.startDay) || (emp.endDay && d >= emp.endDay) || d >= quitLeave) { days.push({ v: '', color: COLORS.GRAY, why: [emp.startDay && d < emp.startDay ? 'Chưa vào làm' : d >= quitLeave ? 'Đơn nghỉ việc' : 'Đã nghỉ việc (theo note)'], calls: 0 }); continue }
+      // 1. Chưa vào làm / đã nghỉ việc (ngày vẫn có call đã duyệt thì vẫn tính)
+      const notYet = !!startDay && d < startDay
+      const gone = ((!!emp.endDay && d >= emp.endDay) || d >= quitLeave) && !okDay(d)
+      if (notYet || gone) { days.push({ v: '', color: COLORS.GRAY, why: [notYet ? 'Chưa vào làm' : d >= quitLeave ? 'Đơn nghỉ việc' : 'Đã nghỉ việc (theo note)'], calls: 0 }); continue }
       // 2. Ngày lễ (không phải CN)
+      const onTS = emp.maternityFrom != null && d >= emp.maternityFrom && !(backDay && d >= backDay) && !okDay(d)
+      if (onTS) { why.push('Thai sản'); days.push(cell('TS' + half)); continue }
       if (holidays.has(d)) { why.push('Ngày nghỉ lễ'); days.push(cell(emp.leaveEligible ? 'L' + half : 'Ro' + half)); continue }
 
       const calls = callsBy.get(`${emp.code}-${d}`) ?? []
@@ -223,13 +283,15 @@ export function calculate(inp: EngineInput): EmpResult[] {
       const training = trainBy.get(`${emp.code}-${d}`)
       const roles = roleBy.get(`${emp.code}-${d}`) ?? 0
 
-      // 3. Thai sản (không có call ngày đó)
-      if (emp.maternityFrom != null && d >= emp.maternityFrom && !calls.length) { why.push('Thai sản'); days.push(cell('TS' + half)); continue }
 
       // 4. Nghỉ phép / việc riêng / không lương... theo buổi
       let amLeave: { sym: string; work?: boolean } | null = null
       let pmLeave: { sym: string; work?: boolean } | null = null
+      let workLeave = ''
+      let meetAm = meeting === 'AM' || meeting === 'FULL', meetPm = meeting === 'PM' || meeting === 'FULL' // buổi họp: không xét giờ check
       for (const l of leaves) {
+        if (WORK_LEAVE.test(norm(l.type)) && /hop|giao ban|dao tao|tap huan|\bhoc\b|hoi thao|training/.test(norm(l.reason))) { if (l.half !== 'PM') meetAm = true; if (l.half !== 'AM') meetPm = true }
+        if (WORK_LEAVE.test(norm(l.type))) { workLeave = `Đơn "${l.type}" ${l.half === 'AM' ? 'buổi sáng' : l.half === 'PM' ? 'buổi chiều' : 'cả ngày'}${l.reason ? ` (${l.reason})` : ''}`; continue }
         const s = leaveSymbol(l, emp)
         if (!s) continue
         why.push(`Đơn "${l.type}" ${l.half === 'AM' ? 'buổi sáng' : l.half === 'PM' ? 'buổi chiều' : 'cả ngày'}${l.reason ? ` (${l.reason})` : ''}${s.sym === 'Ro' && /phep/.test(norm(l.type)) ? ' — chưa có phép (thử việc) nên tính Ro' : ''}`)
@@ -299,17 +361,27 @@ export function calculate(inp: EngineInput): EmpResult[] {
         if (!sat && !pmOk && pmInWin && nCalls >= need) { pmOk = true; why.push('Call team ghi nghỉ chiều do call chưa duyệt kịp → vẫn tính') }
       }
       // Hạ công theo quy định giờ
-      if (amOk && amCalls.length && !amOnTime && !amLeave && !emp.isManager) { amOk = false; why.push(`Sáng check lúc ${amFirst ? hm(amFirst.at) : am.first} — sau ${rules.amLatest}`) }
-      if (amOk && !amCalls.length && !emp.isManager) { amOk = false; why.push('Sáng không có call') }
-      if (!sat && pmOk && !pmInWin && !pmLeave && !emp.isManager) { pmOk = false; why.push(pmCalls.length ? `Chiều không có call trong ${rules.pmFrom}–${rules.pmTo}` : 'Chiều không có call') }
+      const noTime = (rules.noTimeCheck ?? []).some(c => c.trim() && c.trim() === emp.code)
+      if (noTime) why.push('NV không xét giờ check (theo quy tắc tháng)')
+      if (amOk && amCalls.length && !amOnTime && !amLeave && !noTime && !meetAm) { amOk = false; why.push(`Sáng check lúc ${amFirst ? hm(amFirst.at) : am.first} — sau ${rules.amLatest}`) }
+      if (amOk && !amCalls.length && !noTime && !meetAm) { amOk = false; why.push('Sáng không có call') }
+      if (!sat && pmOk && !pmInWin && !pmLeave && !noTime && !meetPm && !emp.isManager) { pmOk = false; why.push(pmCalls.length ? `Chiều không có call trong ${rules.pmFrom}–${rules.pmTo}` : 'Chiều không có call') }
       // Không đủ số call: bỏ buổi có ít call hơn
-      if (!rules.minCallsAffectsWork && nCalls < need && (amOk || pmOk)) why.push(`KPI: ${nCalls}/${need} call — chỉ ghi chú, không trừ công`)
-      if (rules.minCallsAffectsWork && nCalls < need && (amOk || pmOk)) {
-        if (sat || !nCalls) { amOk = false; pmOk = false; why.push(`Không đủ ${need} call → không tính`) }
-        else if (amOk && pmOk) {
+      const meetLike = valid.filter(c => c.kind === 'VP' || c.kind === 'NR').length >= 2 // giao ban / họp tại VP hoặc online
+      // Chỉ làm 1 buổi (buổi kia nghỉ / phép / Ro) → chỉ cần nửa số call
+      const amWork = amOk && !amLeave, pmWork = pmOk && !pmLeave
+      const needNow = !sat && amWork !== pmWork ? Math.ceil(need / 2) : need
+      if (!rules.minCallsAffectsWork && nCalls < needNow && (amWork || pmWork)) {
+        const fewer = sat ? 'Ro/2' : amWork && pmWork ? (pmCalls.length < amCalls.length ? 'x/Ro' : 'Ro/x') : amWork ? 'buổi sáng → Ro' : 'buổi chiều → Ro'
+        if (!special && !meetLike && !emp.isManager && nCalls > 0) why.push(`⚠ Thiếu call: ${nCalls}/${needNow}${needNow < need ? ' (làm 1 buổi)' : ''} — máy chưa trừ; nếu trừ thì thường bỏ buổi ít call hơn (${fewer})`)
+        else why.push(`KPI: ${nCalls}/${needNow} call — chỉ ghi chú, không trừ công`)
+      }
+      if (rules.minCallsAffectsWork && nCalls < needNow && (amWork || pmWork)) {
+        if (sat || !nCalls) { amOk = false; pmOk = false; why.push(`Không đủ ${needNow} call → không tính`) }
+        else if (amWork && pmWork) {
           if (pmCalls.length > amCalls.length) amOk = false
           else pmOk = false
-          why.push(`Không đủ ${need} call → chỉ tính buổi ${amOk ? 'sáng' : 'chiều'} (nhiều call hơn)`)
+          why.push(`Không đủ ${needNow} call → chỉ tính buổi ${amOk ? 'sáng' : 'chiều'} (nhiều call hơn)`)
         }
       }
 
@@ -332,10 +404,14 @@ export function calculate(inp: EngineInput): EmpResult[] {
         const p = pmLeave ? (pmLeave.work ? 'x' : pmLeave.sym) : pmOk ? 'x' : 'Ro'
         v = join(a, p)
       }
+      if (workLeave) why.unshift(v.includes('Ro') ? `⚠ ${workLeave} — máy xét theo call team + call; nếu đúng đi học / công tác thì sửa tay` : `${workLeave} — đã đủ công theo call`)
       days.push(cell(v, { am, pm, calls: nCalls }))
     }
-    return { emp, days }
-  })
+    // Cả tháng đều chưa vào làm / đã nghỉ → bỏ khỏi bảng
+    if (days.every(c => !c || (c.v === '' && c.color === COLORS.GRAY))) { dropped.push({ code: emp.code, name: emp.name, reason: 'đã nghỉ việc trước ngày làm việc đầu tháng' }); continue }
+    results.push({ emp, days })
+  }
+  return { results, dropped }
 }
 
 // ─── Tổng hợp cuối hàng: đúng như công thức COUNTIFS của bảng mẫu ───────────

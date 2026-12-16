@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { readFile } from '@/lib/storage'
 import { HttpError } from '@/lib/auth'
 import * as P from './parsers'
-import { calculate, daysInMonth, DEFAULT_RULES, summarize, type DayCell, type EmpInfo, type EngineInput, type Rules } from './engine'
+import { calculateWithInfo, daysInMonth, DEFAULT_RULES, summarize, type DayCell, type EmpInfo, type EngineInput, type Rules } from './engine'
 import { hm, norm } from './xl'
 
 export type FileKind = P.FileKind
@@ -32,7 +32,11 @@ export async function getPeriod(month: number, year: number, create = true) {
   if (!(month >= 1 && month <= 12) || !(year >= 2000 && year <= 2100)) throw new HttpError(400, 'Tháng / năm không hợp lệ')
   const p = await prisma.ccPeriod.findUnique({ where: { year_month: { year, month } } })
   if (p || !create) return p
-  return prisma.ccPeriod.create({ data: { month, year } })
+  // Kỳ mới kế thừa quy tắc của kỳ gần nhất trước nó (trừ ngày lễ — riêng từng tháng)
+  const before = await prisma.ccPeriod.findFirst({ where: { OR: [{ year: { lt: year } }, { year, month: { lt: month } }] }, orderBy: [{ year: 'desc' }, { month: 'desc' }] })
+  let rules: string | undefined
+  try { const r = JSON.parse(before?.rules || '{}'); delete r.holidays; if (Object.keys(r).length) rules = JSON.stringify(r) } catch {}
+  return prisma.ccPeriod.create({ data: { month, year, rules } })
 }
 
 export function periodRules(rulesJson: string | null | undefined): Rules {
@@ -76,6 +80,38 @@ export function detectKind(buf: Buffer): FileKind | null {
 }
 
 interface Loaded { input: EngineInput; template: Buffer | null; warnings: string[]; prevSource: string }
+
+/**
+ * Chọn bảng nền của kỳ: danh sách NV + phép tồn trước.
+ * Phép tồn trước = "tồn sau" của bảng CHỐT tháng trước (hoặc tháng trước đã duyệt trên web);
+ * bảng mẫu cùng tháng chỉ dùng thứ tự NV / bố cục (tồn trước trong mẫu hay bị cũ).
+ */
+export function choosePrev(sheets: P.PrevSheet[], month: number, year: number, webPrev: P.PrevSheet | null) {
+  const pm = month === 1 ? 12 : month - 1, py = month === 1 ? year - 1 : year
+  const same = sheets.find(s => s.month === month && s.year === year)
+  const last = sheets.find(s => s.month === pm && s.year === py) ?? webPrev
+  const warnings: string[] = []
+  if (same) {
+    const prev: P.PrevSheet = { ...same, employees: same.employees.map(e => ({ ...e })) }
+    let source = 'Bảng mẫu tháng này (danh sách NV)'
+    if (last) {
+      const by = new Map(last.employees.map(e => [e.code, e]))
+      let n = 0
+      for (const e of prev.employees) { const o = by.get(e.code); if (o && o.phepTonSau != null) { e.phepTonTruoc = o.phepTonSau; n++ } }
+      source += ` · phép tồn trước = tồn sau ${last === webPrev ? 'tháng trước đã duyệt trên web' : `bảng chốt T${pm}/${py}`} (${n} NV)`
+    } else {
+      source += ' · phép tồn trước lấy trong bảng mẫu (chưa có bảng chốt tháng trước để đối chiếu)'
+      warnings.push(`Chưa có bảng chốt tháng ${pm}/${py} — phép tồn trước lấy theo bảng mẫu, nên kiểm tra lại`)
+    }
+    return { prev, layout: same, source, warnings }
+  }
+  if (last) return { prev: last, layout: last === webPrev ? null : last, source: last === webPrev ? `Bảng tháng ${pm}/${py} đã duyệt trên web` : `Bảng chốt tháng ${pm}/${py} (phép tồn sau → tồn trước)`, warnings }
+  if (sheets[0]) {
+    const source = `Bảng tháng ${sheets[0].month}/${sheets[0].year} (không phải tháng trước — kiểm tra lại phép tồn)`
+    return { prev: sheets[0], layout: sheets[0], source, warnings: [source] }
+  }
+  return { prev: null, layout: null, source: '', warnings: ['Chưa có bảng chấm công mẫu / tháng trước — danh sách NV lấy từ Thông tin nhân sự, phép tồn trước = 0'] }
+}
 
 async function loadInput(periodId: number, month: number, year: number, rules: Rules): Promise<Loaded> {
   const files = await prisma.ccFile.findMany({ where: { periodId }, orderBy: { createdAt: 'asc' } })
@@ -129,36 +165,15 @@ async function loadInput(periodId: number, month: number, year: number, rules: R
   inp.team = [...teamBy.values()]
   inp.roster = [...rosterBy.values()]
 
-  // Bảng nền: ưu tiên mẫu cùng tháng (đã có phép tồn trước), rồi bảng chốt tháng trước
   const pm = month === 1 ? 12 : month - 1, py = month === 1 ? year - 1 : year
-  const same = sheets.find(x => x.s.month === month && x.s.year === year)
-  const prevM = sheets.find(x => x.s.month === pm && x.s.year === py)
-  let prevSource = ''
   // Tháng trước đã duyệt trên web → lấy phép tồn sau + danh sách NV từ đó
   const approvedPrev = await prisma.ccPeriod.findUnique({ where: { year_month: { year: py, month: pm } }, include: { overrides: true } })
   const webPrev = approvedPrev?.status === 'approved' && approvedPrev.result ? gridToPrevSheet(buildGrid(approvedPrev as any), pm, py) : null
-  if (same) {
-    inp.prev = same.s
-    prevSource = 'Bảng mẫu tháng này (phép tồn trước lấy trong bảng)'
-    if (webPrev) {
-      // Mẫu cùng tháng nhưng thiếu tồn trước → bổ sung từ tháng trước đã duyệt
-      const by = new Map(webPrev.employees.map(e => [e.code, e]))
-      for (const e of same.s.employees) if (e.phepTonTruoc == null && by.get(e.code)) e.phepTonTruoc = by.get(e.code)!.phepTonSau
-    }
-  } else if (prevM) {
-    inp.prev = prevM.s
-    prevSource = `Bảng chốt tháng ${pm}/${py} đã tải lên (phép tồn sau → tồn trước)`
-  } else if (webPrev) {
-    inp.prev = webPrev
-    prevSource = `Bảng tháng ${pm}/${py} đã duyệt trên web`
-  } else if (sheets[0]) {
-    inp.prev = sheets[0].s
-    prevSource = `Bảng tháng ${sheets[0].s.month}/${sheets[0].s.year} (không phải tháng trước — kiểm tra lại phép tồn)`
-    warnings.push(prevSource)
-  } else {
-    warnings.push('Chưa có bảng chấm công mẫu / tháng trước — danh sách NV lấy từ Thông tin nhân sự, phép tồn trước = 0')
-  }
-  const template = (same ?? prevM ?? sheets[0])?.buf ?? null
+  const pick = choosePrev(sheets.map(x => x.s), month, year, webPrev)
+  inp.prev = pick.prev
+  const prevSource = pick.source
+  warnings.push(...pick.warnings)
+  const template = (sheets.find(x => x.s === pick.layout) ?? sheets[0])?.buf ?? null
 
   if (!inp.calls.length) warnings.push('Chưa có call chi tiết')
   if (!inp.team.length) warnings.push('Chưa có call team — sẽ xét hoàn toàn theo call chi tiết')
@@ -183,7 +198,8 @@ export async function computePeriod(month: number, year: number) {
   assertEditable(p)
   const rules = periodRules(p.rules)
   const { input, warnings, prevSource } = await loadInput(p.id, month, year, rules)
-  const res = calculate(input)
+  const { results: res, dropped } = calculateWithInfo(input)
+  if (dropped.length) warnings.push(`Không đưa vào bảng ${dropped.length} NV: ${dropped.map(d => `${d.name} (${d.reason})`).join('; ')}`)
   const codes = new Set(res.map(r => r.emp.code))
   const calls: StoredResult['calls'] = {}
   for (const c of input.calls) {
@@ -240,6 +256,8 @@ export function cellReason(c: GridDay): string {
   return lines.join('\n') || 'Không có call'
 }
 export const needsNote = (c: GridDay | null | undefined): c is GridDay => !!c && (c.v.includes('Ro') || c.edited || !!c.flag)
+/** Ô ghi comment trong file Excel xuất: chỉ ô không đủ công / sửa tay (ô ⚠ cần xem nhưng vẫn đủ công thì chỉ báo trên web) */
+export const exportNote = (c: GridDay | null | undefined): c is GridDay => !!c && (c.v.includes('Ro') || c.edited)
 
 export interface GridRow {
   code: string; name: string; group: string; position: string; isManager: boolean
