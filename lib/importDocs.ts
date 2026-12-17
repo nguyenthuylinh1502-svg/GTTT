@@ -6,6 +6,7 @@ import { extractFile } from '@/lib/parse/extract'
 import { parseDocument, type CatalogRow, type ParsedDoc } from '@/lib/parse/docParser'
 import { normalizeName } from '@/lib/parse/saleParser'
 import { saveFile, saveFileUnique, safeName } from '@/lib/storage'
+import { OWN_CATALOG, UNNUMBERED_CATALOG } from '@/lib/appendix'
 
 export interface ImportResult {
   fileName: string
@@ -248,9 +249,9 @@ export async function importDocuments(files: InFile[], opts: Opts): Promise<Impo
       let itemsCount: number | undefined
       if (p.items.length) {
         const ap = await prisma.appendix.upsert({
-          where: { contractId_appendixNumber: { contractId: c.id, appendixNumber: 'Danh mục kèm HĐ' } },
+          where: { contractId_appendixNumber: { contractId: c.id, appendixNumber: OWN_CATALOG } },
           update: {},
-          create: { contractId: c.id, kind: 'CATALOG', appendixNumber: 'Danh mục kèm HĐ', signingDate: c.signingDate, summary: 'Đọc từ file hợp đồng' },
+          create: { contractId: c.id, kind: 'CATALOG', appendixNumber: OWN_CATALOG, signingDate: c.signingDate, summary: 'Đọc từ file hợp đồng' },
         })
         await upsertItems(c.id, ap.id, p.items)
         itemsCount = p.items.length
@@ -353,7 +354,7 @@ export async function importDocuments(files: InFile[], opts: Opts): Promise<Impo
       const hospital = await prisma.hospital.findUniqueOrThrow({ where: { id: contract.hospitalId } })
       const apNumber =
         p.appendixNumber ??
-        (p.kind === 'CATALOG' ? 'Bảng giá hợp đồng' : path.parse(f.name).name)
+        (p.kind === 'CATALOG' ? UNNUMBERED_CATALOG : path.parse(f.name).name)
       const old = await prisma.appendix.findUnique({ where: { contractId_appendixNumber: { contractId: contract.id, appendixNumber: apNumber } } })
       const file = await storeFile(`${hospital.shortName}/PhuLuc`, f, old?.fileKey)
       const isAmend = p.kind === 'AMENDMENT'

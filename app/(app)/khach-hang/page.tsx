@@ -1,15 +1,16 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
-import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, MapPin } from 'lucide-react'
 import { api, useApi, Alert, RefreshButton, Empty, Field, Modal, PageHeader } from '@/components/ui'
+import { cmpProvince, groupBy, provinceOf, uniq } from '@/components/group'
 
 type H = Record<string, any> & { id?: number; _count?: { contracts: number; invoices: number; documents: number } }
 
 const FIELDS: [string, string, string?][] = [
   ['name', 'Tên khách hàng / Đơn vị sử dụng ngân sách *', 'VD: Bệnh viện Đa khoa huyện A'],
   ['shortName', 'Tên viết tắt (không dấu) *', 'Dùng đặt tên thư mục, VD: BVDKHuyenA'],
-  ['province', 'Tỉnh / Thành phố'],
+  ['province', 'Tỉnh / Thành phố', 'Dùng để nhóm khách hàng, hợp đồng, file theo tỉnh'],
   ['budgetCode', 'Mã đơn vị (Mục 2 mẫu 08A)'],
   ['sourceCode', 'Mã nguồn'],
   ['ctmtqgCode', 'Mã CTMTQG, Dự án ODA'],
@@ -25,6 +26,9 @@ export default function HospitalsPage() {
   const { data: list, reload, loading, error: loadErr } = useApi<H[]>('/api/hospitals', [])
   const [edit, setEdit] = useState<H | null>(null)
   const [error, setError] = useState('')
+  const [province, setProvince] = useState('')
+  const provinces = uniq(list.map(h => provinceOf(h))).sort(cmpProvince)
+  const groups = groupBy(list.filter(h => !province || provinceOf(h) === province), h => provinceOf(h), cmpProvince)
 
   async function save() {
     setError('')
@@ -50,8 +54,12 @@ export default function HospitalsPage() {
   return (
     <div>
       <PageHeader title="Khách hàng" desc="Thông tin bên mua mặc định. Nếu hợp đồng / phụ lục ghi khác (đổi địa chỉ, thêm số tài khoản…) thì mẫu sẽ lấy theo hợp đồng và phụ lục gần nhất.">
+        <select className="input !w-auto" value={province} onChange={e => setProvince(e.target.value)}>
+          <option value="">Tất cả tỉnh ({list.length})</option>
+          {provinces.map(p => <option key={p} value={p}>{p}</option>)}
+        </select>
         <RefreshButton onClick={reload} loading={loading} />
-        <button className="btn-primary" onClick={() => { setError(''); setEdit({ bbntMode: 'DAY' }) }}><Plus size={16} /> Thêm khách hàng</button>
+        <button className="btn-primary" onClick={() => { setError(''); setEdit({ bbntMode: 'DAY', province: province || undefined }) }}><Plus size={16} /> Thêm khách hàng</button>
       </PageHeader>
       <Alert>{loadErr}</Alert>
       <div className="card p-0 overflow-x-auto">
@@ -60,9 +68,16 @@ export default function HospitalsPage() {
             <tr><th className="p-3">Tên</th><th>Viết tắt</th><th>Mã đơn vị</th><th>BBNT</th><th>Hợp đồng</th><th>Hóa đơn</th><th>File đã sinh</th><th /></tr>
           </thead>
           <tbody>
-            {list.map(h => (
+            {groups.map(([prov, hs]) => [
+              <tr key={'p-' + prov} className="border-t bg-slate-100">
+                <td colSpan={8} className="px-3 py-2 font-semibold">
+                  <span className="inline-flex items-center gap-1.5"><MapPin size={15} className="text-brand-link" /> {prov}</span>
+                  <span className="ml-2 text-xs font-normal text-slate-500">{hs.length} khách hàng · {hs.reduce((n, h) => n + (h._count?.contracts ?? 0), 0)} hợp đồng</span>
+                </td>
+              </tr>,
+              ...hs.map(h => (
               <tr key={h.id} className="border-t">
-                <td className="p-3 font-medium">{h.name}</td>
+                <td className="p-3 pl-6 font-medium">{h.name}</td>
                 <td>{h.shortName}</td>
                 <td>{h.budgetCode}</td>
                 <td>{h.bbntMode === 'MONTH' ? <span className="badge-amber">Theo tháng</span> : <span className="badge-blue">Theo ngày</span>}</td>
@@ -74,7 +89,8 @@ export default function HospitalsPage() {
                   <button className="btn-danger !px-2 !py-1" onClick={() => remove(h)}><Trash2 size={14} /></button>
                 </td>
               </tr>
-            ))}
+              )),
+            ])}
           </tbody>
         </table>
         {!list.length && <Empty>Chưa có khách hàng. Bấm “Thêm khách hàng”.</Empty>}

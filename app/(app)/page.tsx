@@ -1,10 +1,24 @@
 import Link from 'next/link'
 import { prisma } from '@/lib/prisma'
 import { PageHeader } from '@/components/ui'
+import { DOC_MODULES, getCurrentUser } from '@/lib/auth'
+import { can } from '@/lib/permissions'
 
 export const dynamic = 'force-dynamic'
 
 export default async function Dashboard() {
+  // Người chỉ có quyền Chấm công: không hiện số liệu / tên khách hàng của phần hồ sơ
+  const user = await getCurrentUser()
+  if (!user || !DOC_MODULES.some(m => can(user, m))) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Trang chủ" desc="Bạn được cấp các chức năng ở thanh bên trái." />
+        {user && can(user, 'CHAM_CONG') && (
+          <Link href="/cham-cong" className="card !p-4 inline-flex items-center gap-3 hover:border-brand/40">🗓️ <span className="font-semibold">Mở Chấm công GP</span></Link>
+        )}
+      </div>
+    )
+  }
   const [company, hospitals, contracts, invoices, docs, recent] = await Promise.all([
     prisma.company.findUnique({ where: { id: 1 } }),
     prisma.hospital.count(),

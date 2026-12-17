@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, requireAdmin, requireUser } from '@/lib/auth'
+import { handle, requireAdmin, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 const FIELDS = ['name', 'taxCode', 'address', 'phone', 'email', 'bankAccount', 'representative', 'repTitle', 'position', 'positionShort'] as const
 
 export const GET = handle(async () => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   return NextResponse.json((await prisma.company.findUnique({ where: { id: 1 } })) ?? { id: 1, name: '' })
 })
 

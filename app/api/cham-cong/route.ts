@@ -13,19 +13,23 @@ export const GET = handle(async (req: Request) => {
   const { month, year } = monthYear(new URL(req.url).searchParams)
   const p = await prisma.ccPeriod.findUnique({ where: { year_month: { year, month } }, include: { files: { orderBy: { createdAt: 'asc' } }, overrides: true } })
   const grid = p ? buildGrid(p) : []
-  const res: StoredResult | null = p?.result ? JSON.parse(p.result) : null
   const lastFile = p?.files.reduce((m, f) => Math.max(m, +f.createdAt), 0) ?? 0
   const lastOv = p?.overrides.reduce((m, o) => Math.max(m, +o.updatedAt), 0) ?? 0
+  // Quy tắc bổ sung (có hiệu lực đến hết tháng) thêm sau lần tính gần nhất → cần tính lại
+  const lastRule = (await prisma.ccRuleChange.findFirst({ where: { fromDate: { lte: `${year}-${String(month).padStart(2, '0')}-31` } }, orderBy: { createdAt: 'desc' } }))?.createdAt
+  const res0 = p?.result ? (JSON.parse(p.result) as StoredResult) : null
+  const usedIds = (res0?.rulesUsed?.changes ?? []).map(c => c.id).sort().join(',')
+  const nowIds = (await prisma.ccRuleChange.findMany({ where: { fromDate: { lte: `${year}-${String(month).padStart(2, '0')}-31` } }, select: { id: true } })).map(r => r.id).sort().join(',')
   return NextResponse.json({
     month, year,
     period: p ? { id: p.id, status: p.status, approvedAt: p.approvedAt, approvedBy: p.approvedBy, computedAt: p.computedAt, editedAt: lastOv || null } : null,
-    stale: !!p && (!p.computedAt || lastFile > +p.computedAt),
+    stale: !!p && (!p.computedAt || lastFile > +p.computedAt || (!!lastRule && +lastRule > +p.computedAt) || (!!res0?.rulesUsed && usedIds !== nowIds)),
     files: (p?.files ?? []).map(f => ({ id: f.id, kind: f.kind, fileName: f.fileName, size: f.size, info: f.info, uploadedBy: f.uploadedBy, createdAt: f.createdAt })),
     slots: SLOTS,
     grid,
-    warnings: res?.warnings ?? [],
-    prevSource: res?.prevSource ?? '',
-    counts: res?.counts ?? null,
+    warnings: res0?.warnings ?? [],
+    prevSource: res0?.prevSource ?? '',
+    counts: res0?.counts ?? null,
     rules: periodRules(p?.rules),
     defaultRules: DEFAULT_RULES,
     symbols: SYMBOLS,

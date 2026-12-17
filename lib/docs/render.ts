@@ -2,6 +2,7 @@
 import PizZip from 'pizzip'
 import Docxtemplater from 'docxtemplater'
 import { MARGIN } from './builtinTemplates'
+import { injectAppendixBasis } from './appendixBasis'
 
 /** Ép lề trái 1.18", các lề còn lại 0.79" cho mọi section (kể cả mẫu riêng người dùng tải lên). */
 function enforceMargins(xml: string): string {
@@ -43,6 +44,9 @@ function enforceDefaults(styles: string): string {
 
 export function renderDocx(template: Buffer, data: Record<string, unknown>): Buffer {
   const zip = new PizZip(template)
+  // Căn cứ phụ lục: mẫu chưa có vòng lặp {#phu_luc} thì tự chèn sau dòng "Căn cứ Hợp đồng…"
+  const main = zip.file('word/document.xml')
+  if (main) zip.file('word/document.xml', injectAppendixBasis(main.asText()))
   const doc = new Docxtemplater(zip, {
     paragraphLoop: true,
     linebreaks: true,

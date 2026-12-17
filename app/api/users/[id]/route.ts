@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, hashPassword, HttpError, requireAdmin } from '@/lib/auth'
+import { handle, hashPassword, HttpError, requireAdmin, tempPassword } from '@/lib/auth'
 import { parsePermissions } from '@/lib/permissions'
 
 type Ctx = { params: { id: string } }
@@ -28,13 +28,15 @@ export const PATCH = handle(async (req: Request, { params }: Ctx) => {
     data.isActive = !!body.isActive
     if (!body.isActive) data.pwChangedAt = new Date() // đăng xuất ngay
   }
+  let pw: string | undefined
   if (body.resetPassword) {
-    data.passwordHash = await hashPassword(target.phone)
+    pw = tempPassword()
+    data.passwordHash = await hashPassword(pw)
     data.mustChangePw = true
     data.pwChangedAt = new Date()
   }
   await prisma.user.update({ where: { id }, data })
-  return NextResponse.json({ ok: true })
+  return NextResponse.json(pw ? { ok: true, tempPassword: pw } : { ok: true })
 })
 
 export const DELETE = handle(async (_req: Request, { params }: Ctx) => {

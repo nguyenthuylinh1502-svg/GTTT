@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Download, Trash2, Save, Plus, Pencil } from 'lucide-react'
 import { api, useApi, Alert, CardHead, Empty, Field, Modal, PageHeader, dmy, money, ymd } from '@/components/ui'
 import { ImportDocs } from '@/components/ImportDocs'
+import { isBasisAppendix } from '@/lib/appendix'
 
 const PARTY: [string, string][] = [
   ['buyerAddress', 'Địa chỉ bên mua'],
@@ -119,17 +120,21 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
 
       {/* ── Phụ lục ── */}
       <div className="card">
-        <CardHead title={`Phụ lục (${c.appendices.length})`} onReload={info.reload} loading={info.loading} />
+        <CardHead title={`Phụ lục (${c.appendices.length})`} onReload={info.reload} loading={info.loading}>
+          <button className="btn-secondary" onClick={() => setApEdit({ kind: 'AMENDMENT', appendixNumber: '', signingDate: '', newValue: '', summary: '', buyerAddress: '', buyerBank: '', buyerRepTitle: '', buyerRep: '', buyerPosition: '' })}><Plus size={14} /> Thêm phụ lục nhập tay</button>
+        </CardHead>
+        <p className="text-xs text-slate-500 mb-3">Mỗi phụ lục (trừ bảng giá đọc kèm hợp đồng) tự thêm 1 dòng <b>“Căn cứ Phụ lục hợp đồng số … ngày …”</b> ngay dưới dòng căn cứ hợp đồng trong 08A / BBNT lập từ ngày ký phụ lục trở đi. Có phụ lục mới: kéo thả file vào ô dưới, hoặc bấm “Thêm phụ lục nhập tay”.</p>
         <ImportDocs compact contractId={c.id} onDone={() => { info.reload(); items.reload() }} />
         {!c.appendices.length ? <Empty>Chưa có phụ lục.</Empty> : (
           <table className="w-full text-sm mt-4">
-            <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Số / tên</th><th>Loại</th><th>Ngày ký</th><th className="text-right">Giá trị HĐ sau PL</th><th>Thay đổi bên mua</th><th>Mặt hàng</th><th /></tr></thead>
+            <thead className="text-left text-xs text-slate-500"><tr><th className="py-2">Số / tên</th><th>Loại</th><th>Ngày ký</th><th>Ghi vào Căn cứ</th><th className="text-right">Giá trị HĐ sau PL</th><th>Thay đổi bên mua</th><th>Mặt hàng</th><th /></tr></thead>
             <tbody>
               {c.appendices.map((a: any) => (
                 <tr key={a.id} className="border-t">
                   <td className="py-2 font-medium">{a.appendixNumber}</td>
                   <td>{a.kind === 'CATALOG' ? <span className="badge-blue">Bảng giá / danh mục</span> : <span className="badge-amber">Sửa đổi</span>}</td>
                   <td>{a.signingDate ? dmy(a.signingDate) : <span className="badge-amber">thiếu</span>}</td>
+                  <td>{isBasisAppendix(a) ? <span className="badge-green">Có</span> : <span className="text-xs text-slate-400">không (bảng giá kèm HĐ)</span>}</td>
                   <td className="text-right">{a.newValue != null ? money(a.newValue) : <span className="text-slate-400">không đổi</span>}</td>
                   <td className="text-xs text-slate-600">{[a.buyerAddress && 'địa chỉ', a.buyerBank && 'tài khoản', a.buyerRep && 'đại diện', a.buyerPosition && 'chức vụ'].filter(Boolean).join(', ')}</td>
                   <td>{a._count.items}</td>
@@ -204,7 +209,7 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
       )}
 
       {apEdit && (
-        <Modal title={`Sửa phụ lục ${apEdit.appendixNumber}`} onClose={() => setApEdit(null)} wide>
+        <Modal title={apEdit.id ? `Sửa phụ lục ${apEdit.appendixNumber}` : 'Thêm phụ lục nhập tay'} onClose={() => setApEdit(null)} wide>
           <div className="grid grid-cols-4 gap-3">
             <Field label="Loại" className="col-span-2">
               <select className="input" value={apEdit.kind} onChange={e => setApEdit({ ...apEdit, kind: e.target.value })}>
@@ -226,7 +231,7 @@ export default function ContractDetail({ params }: { params: { id: string } }) {
           </div>
           <div className="flex justify-end gap-2 mt-4">
             <button className="btn-secondary" onClick={() => setApEdit(null)}>Hủy</button>
-            <button className="btn-primary" onClick={() => run(() => api(`/api/appendices/${apEdit.id}`, { method: 'PATCH', body: apEdit }), 'Đã lưu phụ lục.', [info.reload]).then(ok => ok && setApEdit(null))}>Lưu</button>
+            <button className="btn-primary" onClick={() => run(() => apEdit.id ? api(`/api/appendices/${apEdit.id}`, { method: 'PATCH', body: apEdit }) : api('/api/appendices', { body: { ...apEdit, contractId: c.id } }), apEdit.id ? 'Đã lưu phụ lục.' : 'Đã thêm phụ lục.', [info.reload]).then(ok => ok && setApEdit(null))}>Lưu</button>
           </div>
         </Modal>
       )}

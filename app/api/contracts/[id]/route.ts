@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, HttpError, requireUser } from '@/lib/auth'
+import { handle, HttpError, requireUser, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { day, num, str } from '@/lib/upload'
 import { CONTRACT_FIELDS } from '@/lib/fields'
 
@@ -8,7 +8,7 @@ type Ctx = { params: { id: string } }
 export const dynamic = 'force-dynamic'
 
 export const GET = handle(async (_r: Request, { params }: Ctx) => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   const c = await prisma.contract.findUniqueOrThrow({
     where: { id: Number(params.id) },
     include: {

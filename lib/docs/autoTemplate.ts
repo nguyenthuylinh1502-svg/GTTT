@@ -29,7 +29,7 @@ export interface AutoResult {
 const dec = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
 const enc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const SEG = /<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:t\/>|<w:tab\/>|<w:br\/>|<w:cr\/>/g
-const PARA = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>|<w:p(?:\s[^>]*)?\/>/g
+export const PARA = /<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>|<w:p(?:\s[^>]*)?\/>/g
 
 type Seg = { text: string; fixed: boolean }
 function segs(pXml: string): Seg[] {
@@ -40,12 +40,12 @@ function segs(pXml: string): Seg[] {
   }
   return out
 }
-const paraText = (pXml: string) => segs(pXml).map(s => s.text).join('')
+export const paraText = (pXml: string) => segs(pXml).map(s => s.text).join('')
 
-type Edit = { s: number; e: number; tag: string }
+export type Edit = { s: number; e: number; tag: string }
 
 /** Ghi các sửa đổi (theo vị trí trên văn bản ghép) trở lại từng w:t — giữ định dạng của run chứa điểm bắt đầu. */
-function applyEdits(pXml: string, edits: Edit[]): string {
+export function applyEdits(pXml: string, edits: Edit[]): string {
   if (!edits.length) return pXml
   const ss = segs(pXml)
   const total = ss.reduce((n, s) => n + s.text.length, 0)

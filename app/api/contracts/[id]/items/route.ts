@@ -1,14 +1,14 @@
 // Thêm dòng danh mục hàng hóa thủ công (khi file PDF không đọc được bảng)
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, HttpError, requireUser } from '@/lib/auth'
+import { handle, HttpError, requireUser, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { num } from '@/lib/upload'
 import { itemRows } from '@/lib/fields'
 
 export const dynamic = 'force-dynamic'
 
 export const GET = handle(async (_r: Request, { params }: { params: { id: string } }) => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   return NextResponse.json(await prisma.catalogItem.findMany({ where: { contractId: Number(params.id) }, orderBy: { id: 'asc' }, include: { _count: { select: { invoiceLines: true } } } }))
 })
 

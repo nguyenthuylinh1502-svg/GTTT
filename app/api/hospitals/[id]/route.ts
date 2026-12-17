@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, HttpError, requireUser } from '@/lib/auth'
+import { handle, HttpError, requireUser, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { hospitalData } from '@/lib/fields'
 
 type Ctx = { params: { id: string } }
 export const dynamic = 'force-dynamic'
 
 export const GET = handle(async (_r: Request, { params }: Ctx) => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   const h = await prisma.hospital.findUniqueOrThrow({
     where: { id: Number(params.id) },
     include: { contracts: { orderBy: { signingDate: 'desc' }, include: { _count: { select: { appendices: true, items: true, invoices: true } } } } },

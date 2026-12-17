@@ -1,8 +1,10 @@
 'use client'
 // Chấm công GP: tải file theo từng mục → tính công → xem / sửa tay từng ô → duyệt → xuất Excel theo mẫu
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, Download, Upload, Trash2, Lock, Unlock, Search, Paintbrush, RotateCcw, Settings2, FileUp, Eraser } from 'lucide-react'
+import { Calculator, Download, Upload, Trash2, Lock, Unlock, Search, Paintbrush, RotateCcw, Settings2, FileUp, Eraser, BookOpen, FileSearch, Plus } from 'lucide-react'
 import { api, useApi, PageHeader, CardHead, Alert, Empty, Modal, MonthPicker, StatChip } from '@/components/ui'
+import { guideSections, describeChange } from '@/lib/chamcong/guide'
+import { RULE_CHANGE_KEYS, type RuleChange } from '@/lib/chamcong/ruleChanges'
 
 type Slot = { kind: string; label: string; hint: string; required?: boolean }
 type FileRow = { id: number; kind: string; fileName: string; size: number; info: string | null; uploadedBy: string | null; createdAt: string }
@@ -46,6 +48,7 @@ export default function ChamCongPage() {
   const [year, month] = ym.split('-').map(Number)
   const q = `month=${month}&year=${year}`
   const { data, loading, reload, error } = useApi<Data>(`/api/cham-cong?${q}`, EMPTY)
+  const rc = useApi<RcRow[]>('/api/cham-cong/rules', [])
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error' | 'warn'; text: React.ReactNode } | null>(null)
   const approved = data.period?.status === 'approved'
@@ -96,17 +99,50 @@ export default function ChamCongPage() {
         <div className="flex-1" />
         <button className="btn-primary" disabled={!!busy || approved || !data.files.length} onClick={calc}><Calculator size={16} /> {busy === 'calc' ? 'Đang tính…' : data.period?.computedAt ? 'Tính lại' : 'Tính công'}</button>
         <a className={'btn-secondary ' + (!data.grid.length ? 'pointer-events-none opacity-50' : '')} href={`/api/cham-cong/export?${q}`}><Download size={16} /> Xuất Excel</a>
+        <a className={'btn-secondary ' + (!data.grid.length ? 'pointer-events-none opacity-50' : '')} href={`/api/cham-cong/export-calls?${q}`} title="Mọi call máy đã xử lý: đạt / không đạt giờ, loại call, có được tính không + bảng đếm giống pivot + hướng dẫn"><FileSearch size={16} /> File kiểm tra call</a>
         {approved
           ? <button className="btn-secondary" disabled={!!busy} onClick={() => approve(false)}><Unlock size={16} /> Bỏ duyệt</button>
           : <button className="btn-secondary !border-emerald-300 !text-emerald-700 hover:!bg-emerald-50" disabled={!!busy || !data.grid.length} onClick={() => approve(true)}><Lock size={16} /> Duyệt bảng công</button>}
       </div>
       {error && <Alert>{error}</Alert>}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-      {data.stale && data.period?.computedAt !== undefined && data.files.length > 0 && !approved && <Alert kind="warn">File đầu vào đã thay đổi sau lần tính gần nhất — bấm <b>{data.period?.computedAt ? 'Tính lại' : 'Tính công'}</b>.</Alert>}
+      {data.stale && data.period?.computedAt !== undefined && data.files.length > 0 && !approved && <Alert kind="warn">File đầu vào hoặc quy tắc bổ sung đã thay đổi sau lần tính gần nhất — bấm <b>{data.period?.computedAt ? 'Tính lại' : 'Tính công'}</b>.</Alert>}
 
+      <GuideCard data={data} changes={rc.data} />
       <InputsCard key={ym} data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
       <GridCard data={data} month={month} year={year} N={N} approved={approved} reload={reload} loading={loading} />
-      <RulesCard data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
+      <RulesCard data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} rc={rc} />
+    </div>
+  )
+}
+
+// ─── Hướng dẫn: cách làm, máy lấy dữ liệu từ đâu, quy tắc, cách kiểm tra ────────
+
+type RcRow = { id: number; fromDate: string; key: string; value: string; note: string | null; createdBy: string | null; createdAt: string }
+const toChange = (r: RcRow): RuleChange => ({ id: r.id, from: r.fromDate, key: r.key, value: r.value, note: r.note })
+
+function GuideCard({ data, changes }: { data: Data; changes: RcRow[] }) {
+  const [open, setOpen] = useState<boolean | null>(null)
+  const isOpen = open ?? !data.period?.computedAt // chưa tính công lần nào → mở sẵn
+  const rules = { ...data.defaultRules, ...data.rules } as any
+  const end = `${data.year}-${String(data.month).padStart(2, '0')}-31`
+  const sections = rules.amLatest ? guideSections(rules, changes.filter(c => c.fromDate <= end).map(toChange).sort((a, b) => a.from.localeCompare(b.from))) : []
+  return (
+    <div className="card">
+      <button className="flex items-center gap-2 font-bold text-brand-ink" onClick={() => setOpen(!isOpen)}>
+        <BookOpen size={17} /> Hướng dẫn chấm công & cách máy lấy dữ liệu <span className="text-slate-400 font-normal text-sm">{isOpen ? '▾' : '▸ bấm để mở'}</span>
+      </button>
+      {isOpen && (
+        <div className="mt-3 grid md:grid-cols-2 gap-x-8 gap-y-4 text-sm">
+          {sections.map(s => (
+            <div key={s.title}>
+              <p className="font-semibold text-brand-ink mb-1">{s.title}</p>
+              <ol className="list-decimal pl-5 space-y-1 text-slate-600">{s.items.map((it, i) => <li key={i}>{it}</li>)}</ol>
+            </div>
+          ))}
+          <p className="md:col-span-2 text-xs text-slate-500">Nội dung này cũng nằm ở sheet &quot;Hướng dẫn&quot; của <b>File kiểm tra call</b> — gửi file đó cho người khác là họ đối chiếu lại được từng ô.</p>
+        </div>
+      )}
     </div>
   )
 }
@@ -254,6 +290,7 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
     <div className="card">
       <CardHead title={<><span className="section-no">2</span>Bảng chấm công T{month}/{year}{data.grid.length ? <span className="ml-2 badge-blue">{data.grid.length} nhân viên</span> : null}</>} onReload={reload} loading={loading}>
         <a className={'btn-secondary !py-2 ' + (!data.grid.length ? 'pointer-events-none opacity-50' : '')} href={`/api/cham-cong/export?month=${month}&year=${year}`}><Download size={15} /> Xuất Excel</a>
+        <a className={'btn-secondary !py-2 ' + (!data.grid.length ? 'pointer-events-none opacity-50' : '')} href={`/api/cham-cong/export-calls?month=${month}&year=${year}`}><FileSearch size={15} /> File kiểm tra call</a>
       </CardHead>
       {data.prevSource && <p className="text-xs text-slate-500 mb-2">Phép tồn trước / danh sách NV lấy từ: {data.prevSource}</p>}
       {data.warnings.length > 0 && <Alert kind="warn">{data.warnings.map((w, i) => <div key={i}>{w}</div>)}</Alert>}
@@ -397,16 +434,18 @@ function CellModal({ data, month, year, row, day, approved, onClose, onSave }: {
           <p className="font-bold text-brand-ink mb-1">Call trong ngày ({info?.calls?.length ?? 0})</p>
           <div className="max-h-[55vh] overflow-auto border border-slate-200 rounded-2xl">
             <table className="w-full text-[13px]">
-              <thead className="sticky top-0"><tr><th className="px-3 text-left">Giờ</th><th className="px-3 text-left">Nơi check</th><th className="px-3">Loại</th><th className="px-3 text-left">Trạng thái</th></tr></thead>
+              <thead className="sticky top-0"><tr><th className="px-3 text-left">Giờ</th><th className="px-3 text-left">Nơi check</th><th className="px-3">Loại call</th><th className="px-3 text-left">Duyệt</th><th className="px-2" title="Sáng ≤ giờ quy định, chiều trong khung giờ">Giờ check</th><th className="px-2">Tính</th></tr></thead>
               <tbody>
-                {(info?.calls ?? []).map((k: string[], i: number) => (
-                  <tr key={i} className={'border-t ' + (!/đã duyệt/i.test(k[3]) ? 'bg-amber-50' : '')}>
+                {(info?.calls ?? []).map((k: any[], i: number) => (
+                  <tr key={i} className={'border-t ' + (!/đã duyệt/i.test(k[3]) ? 'bg-amber-50' : '')} title={k[7] || undefined}>
                     <td className="px-3 py-1.5 font-bold tabular-nums">{k[0]}</td><td className="px-3">{k[1]}</td>
-                    <td className="px-3 text-center"><span className={k[2] === 'BO' ? 'badge-red' : k[2] === 'KH' ? 'badge-blue' : 'badge-slate'}>{({ KH: 'KH', VP: 'VP', NR: 'Nhà riêng', BO: 'Không tính' } as any)[k[2]] ?? k[2]}</span></td>
+                    <td className="px-3 text-center whitespace-nowrap"><span className={k[2] === 'BO' || /chưa rõ/.test(k[4] ?? '') ? 'badge-red' : k[2] === 'KH' ? 'badge-blue' : 'badge-slate'}>{k[4] ?? (({ KH: 'KH', VP: 'VP', NR: 'Nhà riêng', BO: 'Không tính' } as any)[k[2]] ?? k[2])}</span></td>
                     <td className={'px-3 ' + (!/đã duyệt/i.test(k[3]) ? 'text-amber-700 font-semibold' : 'text-emerald-700')}>{k[3]}</td>
+                    <td className="px-2 text-center">{k.length >= 8 ? (k[5] ? <span className="text-emerald-700 font-semibold">Đạt</span> : <span className="text-slate-400">Không đạt</span>) : ''}</td>
+                    <td className="px-2 text-center">{k.length >= 8 ? (k[6] ? '✓' : <span className="text-red-500" title={k[7]}>✗</span>) : ''}</td>
                   </tr>
                 ))}
-                {info && !info.calls?.length && <tr><td colSpan={4} className="text-center text-slate-400 py-4">Không có call</td></tr>}
+                {info && !info.calls?.length && <tr><td colSpan={6} className="text-center text-slate-400 py-4">Không có call</td></tr>}
               </tbody>
             </table>
           </div>
@@ -468,7 +507,7 @@ const RULE_FIELDS: { k: string; label: string; type: 'num' | 'time' | 'bool' | '
   { k: 'holidays', label: 'Ngày lễ thêm trong tháng (Tết, Giỗ Tổ, nghỉ bù…)', type: 'list', hint: 'Ghi số ngày, cách nhau dấu phẩy. VD Tết: 16, 17, 18, 19, 20. Lễ cố định 1/1, 30/4, 1/5, 2/9, 24/11 và ngày lễ trong file call team máy tự có, không cần ghi.' },
 ]
 
-function RulesCard({ data, month, year, approved, reload, loading }: { data: Data; month: number; year: number; approved: boolean; reload: () => void; loading: boolean }) {
+function RulesCard({ data, month, year, approved, reload, loading, rc }: { data: Data; month: number; year: number; approved: boolean; reload: () => void; loading: boolean; rc: { data: RcRow[]; reload: () => void } }) {
   const [open, setOpen] = useState(false)
   const [f, setF] = useState<Rules>({})
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; t: string } | null>(null)
@@ -498,18 +537,64 @@ function RulesCard({ data, month, year, approved, reload, loading }: { data: Dat
           </div>
           {msg && <Alert kind={msg.kind}>{msg.t}</Alert>}
           {!approved && <div className="flex gap-2"><button className="btn-primary" onClick={() => save()}>Lưu quy tắc</button><button className="btn-secondary" onClick={() => save(true)}><RotateCcw size={14} /> Về mặc định</button></div>}
-          <div className="text-xs text-slate-500 space-y-0.5">
-            <p>• Nền là call team (app TCKH): sáng / chiều / nghỉ. Máy soi call chi tiết: buổi sáng cần ≥1 check Đạt (trước giờ quy định), buổi chiều cần ≥1 check trong khung giờ — có là tính công.</p>
-            <p>• Giờ check sáng / chiều áp dụng cho tất cả, kể cả quản lý (quản lý chỉ cần 1 call / ngày). Trường hợp được duyệt ngoài thì sửa tay từng ô.</p>
-            <p>• Ngày họp nhóm (file KQ GP), đơn đi họp / đào tạo, giao ban tại VP, đào tạo T7 đạt: vẫn xét giờ check như ngày thường, chỉ khác số call cần (ô &quot;Số call ngày họp nhóm / đào tạo&quot;).</p>
-            <p>• Thiếu số call: máy KHÔNG tự trừ, chỉ đánh ⚠ để bạn quyết định (làm 1 buổi thì chỉ cần nửa số call; ngày họp / đào tạo / giao ban tính theo số call riêng). Lọc &quot;Cần xem ⚠&quot; để xem nhanh.</p>
-            <p>• Chỉ tính call &quot;Đã duyệt&quot;; call di chuyển / thể thao / bếp ăn không tính; roleplay cộng thêm call; ngày họp nhóm / đào tạo T7 đạt chỉ cần 2 call.</p>
-            <p>• Chưa tự kiểm tra nơi check (họp / giao ban phải check tại VP ở tỉnh có VP; NV mới 3 ngày đầu check VP) — các ca này xem danh sách call trong ô và sửa tay.</p>
-            <p>• Đơn nghỉ (Đã duyệt / Đã chỉnh sửa): nghỉ phép → P (thử việc → Ro), việc riêng có lương → R, không lương → Ro, thai sản → TS; thứ 7 tính nửa ngày (x/2, Ro/2, P/2). Đơn đi học / đào tạo / công tác không tự cho công — máy xét theo call team + call và đánh ⚠ nếu ra Ro.</p>
-            <p>• Ngày lễ: chính thức → L, thử việc → Ro. Tự bỏ khỏi bảng: NV cuối tháng trước đã để trống mà tháng này không có call / call team / đơn; NV nghỉ việc trong tháng mà trước ngày nghỉ không có gì.</p>
-          </div>
+          <p className="text-xs text-slate-500">Giải thích đầy đủ cách máy chấm: xem mục <b>Hướng dẫn chấm công</b> ở đầu trang.</p>
+          <RuleChangesBox rows={rc.data} reload={() => { rc.reload(); reload() }} />
         </div>
       )}
+    </div>
+  )
+}
+
+// Quy tắc bổ sung có ngày bắt đầu hiệu lực — dùng chung mọi tháng (quy tắc cũ đang dùng giữ nguyên)
+function RuleChangesBox({ rows, reload }: { rows: RcRow[]; reload: () => void }) {
+  const blank = { fromDate: '', key: 'amLatest', value: '', note: '' }
+  const [f, setF] = useState(blank)
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; t: string } | null>(null)
+  const def = RULE_CHANGE_KEYS.find(k => k.key === f.key)!
+  async function add() {
+    setMsg(null)
+    try {
+      await api('/api/cham-cong/rules', { body: f })
+      setF({ ...blank, key: f.key }); setMsg({ kind: 'ok', t: 'Đã thêm quy tắc. Tháng nào chịu ảnh hưởng thì bấm "Tính lại" tháng đó.' }); reload()
+    } catch (e: any) { setMsg({ kind: 'error', t: e.message }) }
+  }
+  async function del(r: RcRow) {
+    if (!confirm(`Xóa quy tắc: ${describeChange(toChange(r))}?`)) return
+    try { await api(`/api/cham-cong/rules?id=${r.id}`, { method: 'DELETE' }); reload() } catch (e: any) { setMsg({ kind: 'error', t: e.message }) }
+  }
+  return (
+    <div className="border-t pt-3 mt-2">
+      <p className="font-semibold text-brand-ink">Quy tắc bổ sung có ngày hiệu lực</p>
+      <p className="text-xs text-slate-500 mb-2">Khi có quy tắc mới / thay đổi: chọn ngày bắt đầu hiệu lực + nội dung. Máy áp dụng từ ngày đó về sau cho mọi tháng (không phải nhập lại mỗi tháng). Quy tắc đang dùng từ trước giữ nguyên.</p>
+      <table className="w-full text-sm mb-3">
+        <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Từ ngày</th><th>Quy tắc</th><th>Giá trị</th><th>Ghi chú</th><th>Người thêm</th><th /></tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.id} className="border-t">
+              <td className="py-1.5 font-medium whitespace-nowrap">{r.fromDate.split('-').reverse().join('/')}</td>
+              <td>{RULE_CHANGE_KEYS.find(k => k.key === r.key)?.label ?? r.key}</td>
+              <td>{r.key === 'holiday' ? `${r.value || 1} ngày` : r.value}</td>
+              <td className="text-slate-600">{r.note}</td>
+              <td className="text-xs text-slate-400">{r.createdBy} · {new Date(r.createdAt).toLocaleDateString('vi-VN')}</td>
+              <td className="text-right"><button className="text-red-500 hover:text-red-700" title="Xóa" onClick={() => del(r)}><Trash2 size={14} /></button></td>
+            </tr>
+          ))}
+          {!rows.length && <tr><td colSpan={6} className="py-2 text-slate-400">Chưa có quy tắc bổ sung.</td></tr>}
+        </tbody>
+      </table>
+      <div className="grid md:grid-cols-12 gap-2 items-end">
+        <label className="md:col-span-2"><span className="label">Ngày bắt đầu hiệu lực</span><input className="input" type="date" value={f.fromDate} onChange={e => setF({ ...f, fromDate: e.target.value })} /></label>
+        <label className="md:col-span-4"><span className="label">Quy tắc</span>
+          <select className="input" value={f.key} onChange={e => setF({ ...f, key: e.target.value, value: '' })}>{RULE_CHANGE_KEYS.map(k => <option key={k.key} value={k.key}>{k.label}</option>)}</select>
+        </label>
+        <label className="md:col-span-2"><span className="label">{def.kind === 'days' ? 'Số ngày nghỉ' : 'Giá trị mới'}</span>
+          <input className="input" disabled={def.kind === 'text'} type={def.kind === 'time' ? 'time' : def.kind === 'text' ? 'text' : 'number'} value={f.value} placeholder={def.kind === 'days' ? '1' : ''} onChange={e => setF({ ...f, value: e.target.value })} />
+        </label>
+        <label className="md:col-span-3"><span className="label">Ghi chú{def.kind === 'text' ? ' (nội dung quy tắc) *' : ''}</span><input className="input" value={f.note} placeholder={def.kind === 'days' ? 'VD: Tết Nguyên đán' : def.kind === 'text' ? 'VD: Từ ngày này họp nhóm online được tính như họp tại VP' : 'Lý do / văn bản'} onChange={e => setF({ ...f, note: e.target.value })} /></label>
+        <button className="btn-primary md:col-span-1 justify-center" onClick={add}><Plus size={15} /> Thêm</button>
+      </div>
+      <p className="text-xs text-slate-400 mt-1">{def.hint}</p>
+      {msg && <div className="mt-2"><Alert kind={msg.kind}>{msg.t}</Alert></div>}
     </div>
   )
 }

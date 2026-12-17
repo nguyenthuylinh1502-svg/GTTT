@@ -63,7 +63,7 @@ export default function LoginPage() {
           <label className="block">
             <span className="label">Mật khẩu</span>
             <input className="input" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
-            <span className="block text-xs text-slate-400 mt-1">Lần đầu đăng nhập: mật khẩu chính là số điện thoại.</span>
+            <span className="block text-xs text-slate-400 mt-1">Lần đầu đăng nhập: dùng mật khẩu tạm admin gửi riêng cho bạn, rồi đổi mật khẩu mới.</span>
           </label>
         )}
         <Alert>{error}</Alert>

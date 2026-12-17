@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, requireUser } from '@/lib/auth'
+import { handle, requireUser, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { learnTemplate } from '@/lib/docs/learnTemplate'
 import { num, readUpload } from '@/lib/upload'
 
 export const dynamic = 'force-dynamic'
 
 export const GET = handle(async () => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   return NextResponse.json(
     await prisma.docTemplate.findMany({ include: { hospital: { select: { name: true, shortName: true } } }, orderBy: [{ hospitalId: 'asc' }, { createdAt: 'desc' }] }),
   )

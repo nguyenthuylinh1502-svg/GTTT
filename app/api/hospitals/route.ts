@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, HttpError, requireUser } from '@/lib/auth'
+import { handle, HttpError, requireUser, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { hospitalData } from '@/lib/fields'
 
 export const dynamic = 'force-dynamic'
 
 export const GET = handle(async () => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   const list = await prisma.hospital.findMany({
     orderBy: { name: 'asc' },
     include: { _count: { select: { contracts: true, invoices: true, documents: true } } },

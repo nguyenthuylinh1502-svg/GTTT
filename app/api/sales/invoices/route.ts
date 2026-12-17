@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, requireUser } from '@/lib/auth'
+import { handle, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { num } from '@/lib/upload'
 import { monthRange } from '@/lib/docs/data'
 
 export const dynamic = 'force-dynamic'
 
 export const GET = handle(async (req: Request) => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   const q = new URL(req.url).searchParams
   const hospitalId = num(q.get('hospitalId'))
   const contractId = num(q.get('contractId'))

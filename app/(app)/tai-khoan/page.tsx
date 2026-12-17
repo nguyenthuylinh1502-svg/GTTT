@@ -52,9 +52,13 @@ export default function UsersPage() {
   async function save() {
     setError('')
     try {
-      if (edit!.id) await api(`/api/users/${edit!.id}`, { method: 'PATCH', body: { fullName: edit!.fullName, isAdmin: edit!.isAdmin, permissions: edit!.permissions } })
-      else await api('/api/users', { body: edit })
-      setMsg(edit!.id ? 'Đã lưu.' : `Đã tạo tài khoản ${edit!.phone}. Mật khẩu ban đầu = số điện thoại.`)
+      if (edit!.id) {
+        await api(`/api/users/${edit!.id}`, { method: 'PATCH', body: { fullName: edit!.fullName, isAdmin: edit!.isAdmin, permissions: edit!.permissions } })
+        setMsg('Đã lưu.')
+      } else {
+        const r = await api<{ tempPassword: string }>('/api/users', { body: edit })
+        setMsg(`Đã tạo tài khoản ${edit!.phone}. Mật khẩu tạm: ${r.tempPassword} — gửi riêng cho người dùng (chỉ hiện 1 lần); họ phải đổi mật khẩu ngay lần đăng nhập đầu.`)
+      }
       setEdit(null)
       reload()
     } catch (e: any) {
@@ -66,7 +70,10 @@ export default function UsersPage() {
     setMsg('')
     try {
       if (body === 'delete') await api(`/api/users/${u.id}`, { method: 'DELETE' })
-      else await api(`/api/users/${u.id}`, { method: 'PATCH', body })
+      else {
+        const r = await api<{ tempPassword?: string }>(`/api/users/${u.id}`, { method: 'PATCH', body })
+        if (r?.tempPassword) setMsg(`Mật khẩu tạm mới của ${u.phone}: ${r.tempPassword} — gửi riêng cho người dùng (chỉ hiện 1 lần); họ phải đổi ngay khi đăng nhập.`)
+      }
       reload()
     } catch (e: any) {
       alert(e.message)
@@ -75,7 +82,7 @@ export default function UsersPage() {
 
   return (
     <div>
-      <PageHeader title="Tài khoản & Phân quyền" desc="Tên đăng nhập là số điện thoại; mật khẩu ban đầu cũng là số điện thoại. Mỗi người tự đổi mật khẩu sau khi đăng nhập. Hệ thống luôn giữ ít nhất 1 admin.">
+      <PageHeader title="Tài khoản & Phân quyền" desc="Tên đăng nhập là số điện thoại. Khi tạo / đặt lại, máy sinh mật khẩu tạm ngẫu nhiên (hiện 1 lần) — người dùng phải đổi mật khẩu mới dùng được. Chỉ cấp đúng chức năng người đó cần. Hệ thống luôn giữ ít nhất 1 admin.">
         <RefreshButton onClick={reload} loading={loading} />
         <button className="btn-primary" onClick={() => { setError(''); setEdit({ phone: '', fullName: '', isAdmin: false, permissions: {} }) }}>
           <Plus size={16} /> Thêm tài khoản
@@ -101,11 +108,11 @@ export default function UsersPage() {
                 </td>
                 <td className="text-xs">
                   {u.isActive ? <span className="badge-green">Hoạt động</span> : <span className="badge-red">Đã khóa</span>}{' '}
-                  {u.mustChangePw && <span className="badge-amber">MK mặc định</span>}
+                  {u.mustChangePw && <span className="badge-amber">MK tạm — chưa đổi</span>}
                 </td>
                 <td className="p-3 text-right whitespace-nowrap space-x-1">
                   <button className="btn-secondary !px-2 !py-1" title="Sửa quyền" onClick={() => { setError(''); setEdit(u) }}><Pencil size={14} /></button>
-                  <button className="btn-secondary !px-2 !py-1" title="Đặt lại mật khẩu = số điện thoại" onClick={() => act(u, { resetPassword: true }, `Đặt lại mật khẩu của ${u.phone} về số điện thoại?`)}><RotateCcw size={14} /></button>
+                  <button className="btn-secondary !px-2 !py-1" title="Đặt lại mật khẩu (sinh mật khẩu tạm mới)" onClick={() => act(u, { resetPassword: true }, `Đặt lại mật khẩu của ${u.phone}? Máy sẽ sinh mật khẩu tạm mới và đăng xuất người đó khỏi mọi thiết bị.`)}><RotateCcw size={14} /></button>
                   <button className="btn-secondary !px-2 !py-1" title={u.isActive ? 'Khóa' : 'Mở khóa'} onClick={() => act(u, { isActive: !u.isActive })}>{u.isActive ? <Lock size={14} /> : <Unlock size={14} />}</button>
                   <button className="btn-danger !px-2 !py-1" title="Xóa" onClick={() => act(u, 'delete', `Xóa tài khoản ${u.phone}?`)}><Trash2 size={14} /></button>
                 </td>

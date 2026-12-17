@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { readFile } from '@/lib/storage'
 import { HttpError } from '@/lib/auth'
 import * as P from './parsers'
-import { calculateWithInfo, daysInMonth, DEFAULT_RULES, summarize, type DayCell, type EmpInfo, type EngineInput, type Rules } from './engine'
+import { calculateWithInfo, daysInMonth, DEFAULT_RULES, summarize, type CallCheck, type DayCell, type EmpInfo, type EngineInput, type Rules } from './engine'
+import type { RuleChange } from './ruleChanges'
 import { hm, norm } from './xl'
 
 export type FileKind = P.FileKind
@@ -113,9 +114,16 @@ export function choosePrev(sheets: P.PrevSheet[], month: number, year: number, w
   return { prev: null, layout: null, source: '', warnings: ['Chưa có bảng chấm công mẫu / tháng trước — danh sách NV lấy từ Thông tin nhân sự, phép tồn trước = 0'] }
 }
 
+/** Quy tắc bổ sung có ngày hiệu lực đến hết tháng (cái bắt đầu sau tháng này chưa áp dụng) */
+export async function ruleChangesUpTo(month: number, year: number): Promise<RuleChange[]> {
+  const end = `${year}-${String(month).padStart(2, '0')}-31`
+  const rows = await prisma.ccRuleChange.findMany({ where: { fromDate: { lte: end } }, orderBy: [{ fromDate: 'asc' }, { id: 'asc' }] })
+  return rows.map(r => ({ id: r.id, from: r.fromDate, key: r.key, value: r.value, note: r.note }))
+}
+
 async function loadInput(periodId: number, month: number, year: number, rules: Rules): Promise<Loaded> {
   const files = await prisma.ccFile.findMany({ where: { periodId }, orderBy: { createdAt: 'asc' } })
-  const inp: EngineInput = { month, year, calls: [], team: [], leaves: [], note: null, meetings: [], trainings: [], trainingDays: [], roleplays: [], roster: [], prev: null, joinDates: {}, rules }
+  const inp: EngineInput = { month, year, calls: [], team: [], leaves: [], note: null, meetings: [], trainings: [], trainingDays: [], roleplays: [], roster: [], prev: null, joinDates: {}, rules, ruleChanges: await ruleChangesUpTo(month, year) }
   const warnings: string[] = []
   const callSeen = new Set<string>()
   const leaveSeen = new Set<string>()
@@ -182,12 +190,13 @@ async function loadInput(periodId: number, month: number, year: number, rules: R
 
 // ─── Tính & lưu kết quả ─────────────────────────────────────────────────────
 
-type CallBrief = [string, string, string, string] // giờ, nơi check, loại, trạng thái
+type CallBrief = [string, string, string, string] // (bản cũ) giờ, nơi check, loại, trạng thái
 export interface StoredResult {
   month: number
   year: number
   employees: { emp: EmpInfo; days: (DayCell | null)[] }[]
-  calls: Record<string, Record<number, CallBrief[]>>
+  calls: Record<string, Record<number, (CallBrief | CallCheck)[]>> // bản mới: CallCheck (thêm loại call, đạt giờ, được tính, lý do)
+  rulesUsed?: { base: Rules; changes: RuleChange[] } // quy tắc đã dùng khi tính — để xuất file kiểm tra
   warnings: string[]
   prevSource: string
   counts: Record<string, number>
@@ -198,18 +207,12 @@ export async function computePeriod(month: number, year: number) {
   assertEditable(p)
   const rules = periodRules(p.rules)
   const { input, warnings, prevSource } = await loadInput(p.id, month, year, rules)
-  const { results: res, dropped } = calculateWithInfo(input)
+  const { results: res, dropped, checks } = calculateWithInfo(input)
   if (dropped.length) warnings.push(`Không đưa vào bảng ${dropped.length} NV: ${dropped.map(d => `${d.name} (${d.reason})`).join('; ')}`)
   const codes = new Set(res.map(r => r.emp.code))
-  const calls: StoredResult['calls'] = {}
-  for (const c of input.calls) {
-    if (!codes.has(c.code)) continue
-    const byDay = (calls[c.code] ??= {})
-    ;(byDay[c.day] ??= []).push([hm(c.at), c.org.slice(0, 60), c.kind, c.status])
-  }
-  for (const d of Object.values(calls)) for (const k in d) d[k].sort((a, b) => a[0].localeCompare(b[0]))
+  const calls: StoredResult['calls'] = Object.fromEntries(Object.entries(checks).filter(([code]) => codes.has(code)))
   const stored: StoredResult = {
-    month, year, employees: res, calls, warnings, prevSource,
+    month, year, employees: res, calls, warnings, prevSource, rulesUsed: { base: rules, changes: input.ruleChanges ?? [] },
     counts: { calls: input.calls.length, team: input.team.length, leaves: input.leaves.length, meetings: input.meetings.length, trainings: input.trainings.length, roleplays: input.roleplays.length, roster: input.roster.length, prev: input.prev?.employees.length ?? 0 },
   }
   await prisma.ccPeriod.update({ where: { id: p.id }, data: { result: JSON.stringify(stored), computedAt: new Date() } })

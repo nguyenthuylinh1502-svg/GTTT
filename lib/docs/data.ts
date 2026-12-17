@@ -2,6 +2,7 @@
 // Kết quả được hiển thị cho người dùng xem / sửa trước khi sinh file.
 import { prisma } from '@/lib/prisma'
 import { properName } from '@/lib/importDocs'
+import { isBasisAppendix, byBasisOrder } from '@/lib/appendix'
 import { fmtDate, fmtDateLong, fmtMoney, fmtQty, moneyToWords } from '@/lib/format'
 
 export type CumulativeMode = 'PREVIOUS_ONLY' | 'INCLUDE_CURRENT' | 'BY_PAYMENT_RECEIVED' | 'NONE'
@@ -61,6 +62,9 @@ async function contractContext(contractId: number, asOf: Date) {
   // Phụ lục sửa đổi chưa có ngày ký: vẫn áp dụng (coi như đã ký) và nhắc nhập ngày
   const amendments = contract.appendices.filter(a => a.kind === 'AMENDMENT' && (!a.signingDate || a.signingDate <= endOfDay(asOf)))
   for (const a of amendments) if (!a.signingDate) warnings.push(`Phụ lục ${a.appendixNumber} chưa có ngày ký.`)
+  // Căn cứ: mọi phụ lục thật (sửa đổi / bổ sung danh mục…) đã ký trước ngày lập — có phụ lục mới thì tự thêm dòng
+  const basis = contract.appendices.filter(a => isBasisAppendix(a) && (!a.signingDate || a.signingDate <= endOfDay(asOf))).sort(byBasisOrder)
+  for (const a of basis) if (!a.signingDate && a.kind !== 'AMENDMENT') warnings.push(`Phụ lục ${a.appendixNumber} chưa có ngày ký — dòng "Căn cứ" sẽ thiếu ngày.`)
   let currentValue = contract.totalValue
   for (const a of amendments) {
     if (a.buyerAddress) buyer.address = a.buyerAddress
@@ -83,7 +87,7 @@ async function contractContext(contractId: number, asOf: Date) {
     gia_tri_hop_dong: fmtMoney(contract.totalValue),
     gia_tri_hien_hanh: fmtMoney(currentValue),
     co_dieu_chinh: currentValue !== contract.totalValue,
-    phu_luc: amendments.map(a => ({
+    phu_luc: basis.map(a => ({
       so: a.appendixNumber,
       ngay: fmtDate(a.signingDate),
       ngay_chu: fmtDateLong(a.signingDate),

@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, HttpError, requireUser } from '@/lib/auth'
+import { handle, HttpError, requireUser, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { num, str } from '@/lib/upload'
 
 export const dynamic = 'force-dynamic'
 const MODES = ['PREVIOUS_ONLY', 'INCLUDE_CURRENT', 'BY_PAYMENT_RECEIVED', 'NONE']
 
 export const GET = handle(async () => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   return NextResponse.json(
     await prisma.noteRule.findMany({
       include: { hospital: { select: { name: true, shortName: true } }, contract: { select: { contractNumber: true } } },

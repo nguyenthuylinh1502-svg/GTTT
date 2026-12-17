@@ -1,0 +1,65 @@
+// Hướng dẫn chấm công GP: cách làm, máy lấy dữ liệu từ đâu, quy tắc đang dùng, cách kiểm tra lại.
+// Dùng chung cho trang web và sheet "Hướng dẫn" của file kiểm tra call — sửa ở đây là cả hai cùng đổi.
+import { RULE_CHANGE_LABEL, type RuleChange } from './ruleChanges'
+
+export interface GuideSection { title: string; items: string[] }
+
+type R = { amLatest: string; pmFrom: string; pmTo: string; minCallsDay: number; minCallsSat: number; minCallsSpecial: number; roleplayCalls: number; countExpired: boolean; minCallsAffectsWork: boolean; newHireOfficeDays: number }
+
+const dmy = (ymd: string) => ymd.split('-').reverse().join('/')
+
+/** Mô tả 1 quy tắc bổ sung: "Từ 15/01/2027: Sáng: check trước = 09:00 (ghi chú)" */
+export function describeChange(c: RuleChange): string {
+  const what = c.key === 'holiday' ? `${RULE_CHANGE_LABEL.holiday}: ${Number(c.value) > 1 ? `${c.value} ngày liền` : '1 ngày'}`
+    : c.key === 'note' ? 'Quy tắc khác (máy không tự áp dụng)'
+    : `${RULE_CHANGE_LABEL[c.key] ?? c.key} = ${c.value}`
+  return `Từ ${dmy(c.from)}: ${what}${c.note ? ` — ${c.note}` : ''}`
+}
+
+export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] {
+  return [
+    {
+      title: 'Cách làm (4 bước)',
+      items: [
+        'Chọn tháng cần chấm.',
+        'Mục 1 — tải đủ file đầu vào (kéo thả, máy tự nhận loại file). Tải lại file mới cùng loại thì máy dùng bản mới.',
+        'Bấm "Tính lại": máy chấm từng ô. Ô có dấu ⚠ là ô máy không chắc — cần người xem.',
+        'Bấm vào ô để xem lý do và danh sách call trong ngày; sửa tay nếu cần (ghi lý do) → Duyệt → Xuất Excel. Xuất thêm "File kiểm tra call" để người khác đối chiếu.',
+      ],
+    },
+    {
+      title: 'Máy lấy dữ liệu từ đâu',
+      items: [
+        'Call chi tiết (Báo cáo call nhân viên): mỗi dòng là 1 call — mã NV, giờ check in, tên tổ chức, trạng thái duyệt, ghi chú. Chỉ tính call "Đã duyệt".',
+        'Phân loại call: KH = khách hàng; VP = tên / mã tổ chức là văn phòng; NR = khách hàng nhà riêng; "Không tính" = ghi chú di chuyển / thể thao / bếp ăn.',
+        'Call team / chấm công app (TCKH): nền sáng / chiều / nghỉ từng ngày và ngày lễ của nhóm.',
+        'Đăng ký lịch làm việc: đơn nghỉ Đã duyệt / Đã chỉnh sửa — phép (P), việc riêng (R), không lương (Ro), ốm (Ô), thai sản (TS), nghỉ việc, đi học / công tác.',
+        'Note nhân sự: nhân viên mới (ngày nhận việc), thử việc lại, thai sản, lên chính thức, nghỉ việc.',
+        'KQ GP: lịch họp nhóm (buổi sáng / chiều / cả ngày), điểm danh đào tạo thứ 7, roleplay.',
+        'Thông tin nhân sự: tình trạng (chính thức / thử việc), tỉnh. Bảng chấm công tháng trước: danh sách, thứ tự nhân viên, phép tồn.',
+      ],
+    },
+    {
+      title: 'Quy tắc chấm',
+      items: [
+        `Buổi sáng có công khi có ít nhất 1 call được tính check trước ${r.amLatest}; buổi chiều khi có ít nhất 1 call trong ${r.pmFrom}–${r.pmTo}. Thứ 7 chỉ xét buổi sáng (x/2).`,
+        'Áp dụng cho tất cả, kể cả quản lý. Ngày họp nhóm / đào tạo / giao ban vẫn xét giờ như thường, chỉ khác số call cần.',
+        `Số call cần: ngày thường ${r.minCallsDay}, thứ 7 ${r.minCallsSat}, ngày họp / đào tạo / giao ban ${r.minCallsSpecial}, quản lý 1; làm 1 buổi thì cần nửa số call; 1 roleplay = ${r.roleplayCalls} call. ${r.minCallsAffectsWork ? 'Thiếu call thì trừ buổi ít call hơn.' : 'Thiếu call máy KHÔNG tự trừ — chỉ đánh ⚠.'}`,
+        r.countExpired ? 'Call "Hết hạn duyệt" vẫn được tính.' : 'Call "Hết hạn duyệt" không tính — đánh ⚠; quản lý đã duyệt ngoài thì sửa tay ô đó.',
+        `Call VP / nhà riêng: máy gắn lý do giống cột "Loại call" khi chấm tay — họp nhóm, ĐT đạt (đào tạo T7), RPL (roleplay), Giao ban (VP sáng thứ 2), SS (quản lý), NV mới (${r.newHireOfficeDays} ngày đầu). Không thấy lý do thì ghi "chưa rõ lý do": vẫn tính, xem lại ở file kiểm tra (khám sức khỏe, công tác…).`,
+        'Đơn nghỉ theo buổi; nghỉ phép khi thử việc → Ro. Ngày lễ: chính thức L, thử việc Ro (lễ cố định 1/1, 30/4, 1/5, 2/9, 24/11 + lễ trong call team + lễ nhập ở quy tắc).',
+        'Nhân viên mới tính từ ngày đầu có call; nghỉ việc / chưa vào làm tô xám; thai sản TS đến ngày đi làm lại đều đặn.',
+        ...(changes.length ? changes.map(c => 'Quy tắc bổ sung — ' + describeChange(c)) : ['Chưa có quy tắc bổ sung nào (thêm ở mục Quy tắc → "Quy tắc bổ sung có ngày hiệu lực").']),
+      ],
+    },
+    {
+      title: 'Kiểm tra lại thế nào',
+      items: [
+        'Trên web: bấm vào ô → xem máy chấm vì sao và từng call trong ngày (giờ, loại call, đạt giờ hay không, có được tính không).',
+        'File kiểm tra call — sheet "Call tổng": mọi call trong tháng. Lọc "Trạng thái check" = Đạt và "Được tính" = Có → chính là các call làm buổi đó có công.',
+        'Sheet "Check theo giờ": đếm call đạt giờ theo nhân viên × buổi × ngày (giống pivot chấm tay). Ô trống / 0 = buổi đó không có check đúng giờ → Ro.',
+        'Sheet "Số call": đếm call được tính theo nhân viên × buổi × ngày (đối chiếu thiếu call). Sheet "Công theo ngày": máy chấm, ô sau khi sửa tay và lý do của từng ô.',
+      ],
+    },
+  ]
+}

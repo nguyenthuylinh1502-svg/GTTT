@@ -1,14 +1,14 @@
 // Bảng lũy kế: mỗi hợp đồng 1 dòng, tính tại tháng đã chọn (giống Mục 6 mẫu 08A).
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-import { handle, requireUser } from '@/lib/auth'
+import { handle, requireAnyOf, DOC_MODULES } from '@/lib/auth'
 import { computeCumulative, monthRange } from '@/lib/docs/data'
 import { provinceOf } from '@/lib/importDocs'
 
 export const dynamic = 'force-dynamic'
 
 export const GET = handle(async (req: Request) => {
-  await requireUser()
+  await requireAnyOf(DOC_MODULES)
   const q = new URL(req.url).searchParams
   const now = new Date()
   const month = /^\d{4}-\d{2}$/.test(q.get('month') ?? '') ? q.get('month')! : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`

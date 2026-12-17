@@ -24,10 +24,10 @@ export default function ChangePasswordPage() {
 
   return (
     <div className="max-w-md">
-      <PageHeader title="Đổi mật khẩu" desc="Mật khẩu mới tối thiểu 6 ký tự và không trùng số điện thoại." />
+      <PageHeader title="Đổi mật khẩu" desc="Mật khẩu mới tối thiểu 8 ký tự, khác mật khẩu hiện tại và không trùng số điện thoại. Nên trộn chữ và số." />
       <form onSubmit={submit} className="card space-y-4">
         <Field label="Mật khẩu hiện tại"><input className="input" type="password" value={f.oldPassword} onChange={set('oldPassword')} required autoComplete="current-password" /></Field>
-        <Field label="Mật khẩu mới"><input className="input" type="password" value={f.newPassword} onChange={set('newPassword')} required minLength={6} autoComplete="new-password" /></Field>
+        <Field label="Mật khẩu mới"><input className="input" type="password" value={f.newPassword} onChange={set('newPassword')} required minLength={8} autoComplete="new-password" /></Field>
         <Field label="Nhập lại mật khẩu mới"><input className="input" type="password" value={f.confirm} onChange={set('confirm')} required autoComplete="new-password" /></Field>
         <Alert>{error}</Alert>
         {ok && <Alert kind="ok">Đã đổi mật khẩu. Các thiết bị khác đang đăng nhập bằng tài khoản này sẽ bị đăng xuất.</Alert>}
