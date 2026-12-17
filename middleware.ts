@@ -14,10 +14,17 @@ export async function middleware(req: NextRequest) {
   if (pathname.startsWith('/api/')) {
     return NextResponse.json({ error: 'Chưa đăng nhập' }, { status: 401 })
   }
-  const url = req.nextUrl.clone()
-  url.pathname = '/login'
-  url.search = ''
-  return NextResponse.redirect(url)
+  // Sau tunnel, req.nextUrl mang host nội bộ (localhost:3000) → máy khác bị đưa tới địa chỉ không tồn tại.
+  // Dựng lại theo địa chỉ trình duyệt đang dùng (header Host / X-Forwarded-*).
+  const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
+  const proto = (req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol.replace(':', '')).split(',')[0].trim()
+  let target: URL
+  try {
+    target = new URL('/login', host ? `${proto}://${host}` : req.nextUrl.origin)
+  } catch {
+    target = new URL('/login', req.nextUrl.origin)
+  }
+  return NextResponse.redirect(target)
 }
 
 export const config = {
