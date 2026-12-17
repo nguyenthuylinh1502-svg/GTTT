@@ -61,5 +61,14 @@ export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] 
         'Sheet "Số call": đếm call được tính theo nhân viên × buổi × ngày (đối chiếu thiếu call). Sheet "Công theo ngày": máy chấm, ô sau khi sửa tay và lý do của từng ô.',
       ],
     },
+    {
+      title: 'Email & phản hồi nhân viên',
+      items: [
+        'Danh bạ email lấy từ file Thông tin nhân sự (cột "Mã NV" + "Mail", sheet nào cũng được); thiếu thì nhập tay ở tab Danh bạ email.',
+        'Tab "Gửi bảng công cho NV": xem trước rồi gửi — mỗi người chỉ nhận bảng công của chính mình (tổng công, lịch từng ngày, ngày chưa đủ công + lý do) và hướng dẫn trả lời: NGÀY + BUỔI + LÝ DO.',
+        'Web tự đọc hộp thư 5 phút/lần (hoặc bấm "Kiểm tra hộp thư ngay"): thư trả lời của NV hiện ở tab Phản hồi, máy lọc sẵn ngày và lý do; ô ngày đó trên bảng có chấm xanh.',
+        'Bấm ngày trong phản hồi → mở ô công, xem call + nội dung thư → sửa ô (lý do tự điền "Theo phản hồi email") → chọn trạng thái "Đã sửa công" hoặc "Giữ nguyên" và ghi chú.',
+      ],
+    },
   ]
 }

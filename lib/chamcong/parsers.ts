@@ -28,7 +28,7 @@ export interface NoteData {
 export interface Meeting { group: string; key: string; day: number; half: Half }
 export interface Training { code: string; name: string; day: number; result: string }
 export interface Roleplay { code: string; name: string; day: number; status: string }
-export interface RosterRec { code: string; name: string; status?: string; province?: string; address?: string }
+export interface RosterRec { code: string; name: string; status?: string; province?: string; address?: string; email?: string }
 export interface PrevEmp { code: string; name: string; order: number; status: string; phepThang: number | null; phepTonTruoc: number | null; phepTonSau: number | null; days: string[] }
 export interface PrevSheet { month: number; year: number; employees: PrevEmp[] }
 
@@ -304,11 +304,13 @@ export function parseRoster(buf: Buffer): RosterRec[] {
     let cStatus = col(H, /ky thang|trang thai|^tinh trang/)
     let cProv = col(H, /dia ban|^tinh/)
     let cAddr = col(H, /dia chi/)
+    let cMail = col(H, /^e-?mail|^mail|thu dien tu/)
     // Cột không có tiêu đề: đoán theo nội dung
     for (let i = 0; i < width; i++) {
       if (i === cCode || i === cName) continue
       const vals = body.map(r => norm(r[i])).filter(Boolean)
       if (!vals.length) continue
+      if (vals.filter(v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)).length > vals.length / 2) { if (cMail < 0) cMail = i; continue }
       if (cStatus < 0 && vals.filter(v => STATUS_RE.test(v)).length > vals.length / 2) cStatus = i
       else if (cAddr < 0 && vals.filter(v => v.length > 25 && /,/.test(v)).length > vals.length / 2) cAddr = i
       else if (vals.filter(v => /°/.test(v)).length > vals.length / 2) continue
@@ -320,6 +322,8 @@ export function parseRoster(buf: Buffer): RosterRec[] {
       if (cStatus >= 0 && str(r[cStatus])) cur.status = str(r[cStatus])
       if (cProv >= 0 && str(r[cProv])) cur.province = str(r[cProv])
       if (cAddr >= 0 && str(r[cAddr])) cur.address = str(r[cAddr])
+      const mail = cMail >= 0 ? str(r[cMail]).trim().toLowerCase() : ''
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) cur.email = mail
       map.set(code, cur)
     }
   }

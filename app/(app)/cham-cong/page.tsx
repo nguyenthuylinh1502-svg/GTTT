@@ -5,6 +5,7 @@ import { Calculator, Download, Upload, Trash2, Lock, Unlock, Search, Paintbrush,
 import { api, useApi, PageHeader, CardHead, Alert, Empty, Modal, MonthPicker, StatChip } from '@/components/ui'
 import { guideSections, describeChange } from '@/lib/chamcong/guide'
 import { RULE_CHANGE_KEYS, type RuleChange } from '@/lib/chamcong/ruleChanges'
+import MailCard, { isOpenFb, type FbRow } from './MailCard'
 
 type Slot = { kind: string; label: string; hint: string; required?: boolean }
 type FileRow = { id: number; kind: string; fileName: string; size: number; info: string | null; uploadedBy: string | null; createdAt: string }
@@ -49,6 +50,14 @@ export default function ChamCongPage() {
   const q = `month=${month}&year=${year}`
   const { data, loading, reload, error } = useApi<Data>(`/api/cham-cong?${q}`, EMPTY)
   const rc = useApi<RcRow[]>('/api/cham-cong/rules', [])
+  const fb = useApi<FbRow[]>(`/api/cham-cong/feedback?${q}`, [])
+  const [jump, setJump] = useState<{ code: string; day: number } | null>(null)
+  // Phản hồi email chưa xử lý của kỳ này → đánh dấu ô ngày trên bảng
+  const fbDays = useMemo(() => {
+    const m: Record<string, Record<number, FbRow[]>> = {}
+    for (const f of fb.data) if (f.thisPeriod && f.code && isOpenFb(f)) for (const x of f.days) ((m[f.code] ??= {})[x.d] ??= []).push(f)
+    return m
+  }, [fb.data])
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState<{ kind: 'ok' | 'error' | 'warn'; text: React.ReactNode } | null>(null)
   const approved = data.period?.status === 'approved'
@@ -90,6 +99,7 @@ export default function ChamCongPage() {
         <StatChip label="Nghỉ không lương" value={fmt(sumBy(g => g.sum.Ro))} />
         <StatChip label="Ô cần xem" value={nFlag} tone={nFlag ? 'amber' : undefined} />
         <StatChip label="Ô sửa tay" value={nEdited} tone={nEdited ? 'blue' : undefined} />
+        <StatChip label="Phản hồi NV chưa xử lý" value={fb.data.filter(isOpenFb).length} tone={fb.data.some(isOpenFb) ? 'amber' : undefined} />
       </div>
 
       <div className="card !p-4 flex flex-wrap items-center gap-3">
@@ -110,7 +120,8 @@ export default function ChamCongPage() {
 
       <GuideCard data={data} changes={rc.data} />
       <InputsCard key={ym} data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
-      <GridCard data={data} month={month} year={year} N={N} approved={approved} reload={reload} loading={loading} />
+      <GridCard data={data} month={month} year={year} N={N} approved={approved} reload={reload} loading={loading} fbDays={fbDays} jump={jump} onJumpDone={() => setJump(null)} />
+      <MailCard month={month} year={year} grid={data.grid} fb={fb} onOpenCell={(code, day) => setJump({ code, day })} />
       <RulesCard data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} rc={rc} />
     </div>
   )
@@ -243,7 +254,7 @@ function SlotBox({ slot, files, busy, disabled, onUpload, onRemove }: { slot: Sl
 
 // ─── 2. Bảng chấm công: lưới sửa từng ô ───────────────────────────────────
 
-function GridCard({ data, month, year, N, approved, reload, loading }: { data: Data; month: number; year: number; N: number; approved: boolean; reload: () => void; loading: boolean }) {
+function GridCard({ data, month, year, N, approved, reload, loading, fbDays, jump, onJumpDone }: { data: Data; month: number; year: number; N: number; approved: boolean; reload: () => void; loading: boolean; fbDays: Record<string, Record<number, FbRow[]>>; jump: { code: string; day: number } | null; onJumpDone: () => void }) {
   const [search, setSearch] = useState('')
   const [group, setGroup] = useState('')
   const [filter, setFilter] = useState<'all' | 'edited' | 'flag'>('all')
@@ -264,6 +275,13 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
   const nFlag = data.grid.reduce((n, g) => n + g.days.filter(d => d?.flag).length, 0)
   const dow = (d: number) => new Date(year, month - 1, d).getDay()
   useEffect(() => { if (approved) setBrush(null) }, [approved])
+  // Bấm ngày trong phản hồi email → mở ô công tương ứng
+  useEffect(() => {
+    if (!jump) return
+    const row = data.grid.find(g => g.code === jump.code)
+    if (row?.days[jump.day - 1]) setCell({ row, day: jump.day })
+    onJumpDone()
+  }, [jump]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save(code: string, changes: { field: string; value: string | null }[], reason?: string) {
     setErr('')
@@ -343,13 +361,15 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
                       if (!c) return <td key={d} className="border-b border-r border-slate-200 bg-slate-200/70" />
                       const bg = c.color ? '#' + c.color : undefined
                       const bad = g.sum.unknown.includes(c.v)
+                      const fbs = fbDays[g.code]?.[d]
                       return (
                         <td key={d} onClick={() => clickDay(g, d)} style={{ background: bg, color: c.color === '808080' ? '#fff' : undefined }}
-                          title={c.note ? `${c.v || '∅'} — lý do:\n${c.note}` : `${c.team ? 'Call team: ' + c.team + '\n' : ''}${c.calls} call tính công`}
+                          title={(fbs ? `📧 NV phản hồi qua email về ngày này (${fbs.length})\n` : '') + (c.note ? `${c.v || '∅'} — lý do:\n${c.note}` : `${c.team ? 'Call team: ' + c.team + '\n' : ''}${c.calls} call tính công`)}
                           className={'relative h-11 text-center px-1 border-b border-r border-slate-200 cursor-pointer whitespace-nowrap hover:outline hover:outline-2 hover:-outline-offset-2 hover:outline-brand-accent ' + (bg ? '' : zebra + ' ') + (bad ? 'text-red-600 font-extrabold underline ' : symCls(c.v))}>
                           {c.v}
                           {c.edited && <span className="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-l-[8px] border-t-red-500 border-l-transparent" />}
                           {c.flag && <span className="absolute top-0 left-0 w-0 h-0 border-t-[8px] border-r-[8px] border-t-amber-500 border-r-transparent" />}
+                          {fbs && <span className="absolute bottom-0.5 left-0.5 w-2 h-2 rounded-full bg-sky-500 ring-1 ring-white" />}
                         </td>
                       )
                     })}
@@ -371,22 +391,23 @@ function GridCard({ data, month, year, N, approved, reload, loading }: { data: D
           <span className="chip !py-1 !text-white" style={{ background: '#808080' }}>Chưa vào làm / đã nghỉ</span>
           <span className="chip !py-1"><span className="w-0 h-0 border-t-[8px] border-l-[8px] border-t-red-500 border-l-transparent" /> Ô đã sửa tay</span>
           <span className="chip !py-1"><span className="w-0 h-0 border-t-[8px] border-r-[8px] border-t-amber-500 border-r-transparent" /> Có call &quot;hết hạn duyệt&quot; chưa tính</span>
+          <span className="chip !py-1"><span className="w-2 h-2 rounded-full bg-sky-500" /> NV phản hồi email về ngày này (chưa xử lý)</span>
         </div>
         <p className="text-xs text-slate-500 mt-2">Rê chuột vào ô Ro / x/Ro / Ro/x để xem lý do (khi xuất Excel lý do nằm trong comment của ô và sheet &quot;Lý do&quot;). Bấm ô để xem call trong ngày và sửa. Mọi thay đổi lưu ngay; tính lại vẫn giữ ô đã sửa.</p>
       </>)}
-      {cell && <CellModal data={data} month={month} year={year} row={cell.row} day={cell.day} approved={approved} onClose={() => setCell(null)} onSave={async (ch, reason) => { await save(cell.row.code, ch, reason); setCell(null) }} />}
+      {cell && <CellModal data={data} month={month} year={year} row={cell.row} day={cell.day} approved={approved} fbs={fbDays[cell.row.code]?.[cell.day]} onClose={() => setCell(null)} onSave={async (ch, reason) => { await save(cell.row.code, ch, reason); setCell(null) }} />}
       {emp && <EmpModal row={emp} approved={approved} onClose={() => setEmp(null)} onSave={async (ch, reason) => { await save(emp.code, ch, reason); setEmp(null) }} />}
     </div>
   )
 }
 
-function CellModal({ data, month, year, row, day, approved, onClose, onSave }: { data: Data; month: number; year: number; row: GRow; day: number; approved: boolean; onClose: () => void; onSave: (ch: { field: string; value: string | null }[], reason?: string) => Promise<void> }) {
+function CellModal({ data, month, year, row, day, approved, fbs, onClose, onSave }: { data: Data; month: number; year: number; row: GRow; day: number; approved: boolean; fbs?: FbRow[]; onClose: () => void; onSave: (ch: { field: string; value: string | null }[], reason?: string) => Promise<void> }) {
   const c = row.days[day - 1]!
   const [info, setInfo] = useState<any>(null)
   const [err, setErr] = useState('')
   const [v, setV] = useState(c.v)
   const [color, setColor] = useState(c.color)
-  const [reason, setReason] = useState(c.reason ?? '')
+  const [reason, setReason] = useState(c.reason ?? (fbs?.length ? `Theo phản hồi email của NV (${new Date(fbs[0].receivedAt).toLocaleDateString('vi-VN')})` : ''))
   useEffect(() => {
     api(`/api/cham-cong/cell?month=${month}&year=${year}&code=${encodeURIComponent(row.code)}&day=${day}`).then(setInfo).catch(e => setErr(e.message))
   }, [month, year, row.code, day])
@@ -399,6 +420,13 @@ function CellModal({ data, month, year, row, day, approved, onClose, onSave }: {
     <Modal title={`${row.name} (${row.code}) — ${WD[wd]} ${day}/${month}/${year}`} onClose={onClose} wide>
       <div className="grid md:grid-cols-2 gap-4 text-sm">
         <div className="space-y-3">
+          {fbs?.map(f => (
+            <div key={f.id} className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-2.5">
+              <p className="font-bold text-sky-900 mb-1">📧 Nhân viên phản hồi qua email · {new Date(f.receivedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}{f.reasons.length ? ` · ${f.reasons.join(', ')}` : ''}</p>
+              <p className="whitespace-pre-wrap text-slate-700 max-h-40 overflow-auto">{f.text}</p>
+              <p className="text-xs text-slate-500 mt-1">Sửa ô xong thì chuyển trạng thái phản hồi ở mục &quot;Email &amp; phản hồi nhân viên&quot;.</p>
+            </div>
+          ))}
           <div className="flex gap-3 flex-wrap">
             <div className="rounded-2xl bg-brand-soft px-4 py-2.5"><p className="label !mb-0">Máy tính</p><p className={'text-xl ' + symCls(c.auto)}>{c.auto || '∅'}</p></div>
             <div className="rounded-2xl bg-brand-soft px-4 py-2.5"><p className="label !mb-0">Call team</p><p className={'text-xl ' + symCls(c.team ?? '')}>{c.team ?? '—'}</p></div>

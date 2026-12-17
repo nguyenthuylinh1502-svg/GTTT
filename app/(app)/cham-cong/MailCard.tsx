@@ -1,0 +1,358 @@
+'use client'
+// Email chấm công: phản hồi của NV (tự đọc từ Gmail) · gửi bảng công cá nhân · danh bạ email · cài đặt Gmail (admin)
+import { useMemo, useState } from 'react'
+import { Mail, Send, RefreshCw, Settings2, Eye, Upload, ShieldCheck } from 'lucide-react'
+import { api, useApi, CardHead, Alert, Empty, Modal } from '@/components/ui'
+
+export type FbDay = { d: number; s?: 'AM' | 'PM' }
+export type FbRow = {
+  id: number; periodId: number | null; code: string | null; fromEmail: string; fromName: string | null; subject: string; text: string
+  receivedAt: string; days: FbDay[]; reasons: string[]; status: string; adminNote: string | null; handledBy: string | null; thisPeriod: boolean
+}
+type MailCfg = { address: string; senderName: string; hasPassword: boolean; enabled: boolean; state: { lastCheck?: string; lastError?: string | null; lastAdded?: number } }
+type Contact = { code: string; name: string | null; email: string; source: string }
+type Log = { code: string; email: string; sentAt: string; sentBy: string | null }
+type Emp = { code: string; name: string; group: string; hidden: boolean; days: ({ v: string } | null)[] }
+type Msg = { kind: 'ok' | 'error' | 'warn'; text: React.ReactNode } | null
+
+export const FB_STATUS: Record<string, [string, string]> = {
+  new: ['Mới', 'badge-amber'], doing: ['Đang xử lý', 'badge-blue'], done: ['Đã sửa công', 'badge-green'], nochange: ['Giữ nguyên', 'badge-slate'],
+}
+export const isOpenFb = (f: FbRow) => f.status === 'new' || f.status === 'doing'
+const CFG0: MailCfg = { address: '', senderName: '', hasPassword: false, enabled: false, state: {} }
+const when = (d?: string | null) => (d ? new Date(d).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '')
+const dd = (n: number) => String(n).padStart(2, '0')
+const daysText = (ds: FbDay[]) => ds.map(x => `${x.d}${x.s === 'AM' ? ' sáng' : x.s === 'PM' ? ' chiều' : ''}`).join(', ')
+function parseDays(s: string): FbDay[] {
+  return s.split(/[,;]+/).map(p => p.trim().toLowerCase()).filter(Boolean).flatMap(p => {
+    const m = /^(\d{1,2})\s*(s|sáng|sang|c|chiều|chieu)?$/.exec(p)
+    if (!m) return []
+    const s = m[2] ? (m[2].startsWith('s') ? 'AM' : 'PM') : undefined
+    return [{ d: Number(m[1]), ...(s ? { s } : {}) } as FbDay]
+  })
+}
+function addDays(n: number) {
+  const d = new Date(); d.setDate(d.getDate() + n)
+  return `${d.getFullYear()}-${dd(d.getMonth() + 1)}-${dd(d.getDate())}`
+}
+
+export default function MailCard({ month, year, grid, fb, onOpenCell }: { month: number; year: number; grid: Emp[]; fb: { data: FbRow[]; reload: () => void; loading: boolean }; onOpenCell: (code: string, day: number) => void }) {
+  const [tab, setTab] = useState<'fb' | 'send' | 'contacts'>('fb')
+  const cfg = useApi<MailCfg>('/api/cham-cong/mail/settings', CFG0)
+  const me = useApi<{ isAdmin: boolean } | null>('/api/auth/me', null)
+  const contacts = useApi<Contact[]>('/api/cham-cong/contacts', [])
+  const [showCfg, setShowCfg] = useState(false)
+  const [msg, setMsg] = useState<Msg>(null)
+  const [busy, setBusy] = useState('')
+  const isAdmin = !!me.data?.isAdmin
+  const nOpen = fb.data.filter(isOpenFb).length
+  const st = cfg.data.state
+
+  async function checkNow() {
+    setBusy('check'); setMsg(null)
+    try {
+      const r = await api<{ checked: number; added: number }>('/api/cham-cong/feedback', { method: 'POST' })
+      setMsg({ kind: 'ok', text: `Đã xem ${r.checked} thư mới trong hộp thư — ${r.added ? `${r.added} phản hồi mới của nhân viên` : 'không có phản hồi mới'}.` })
+      fb.reload(); cfg.reload()
+    } catch (e: any) { setMsg({ kind: 'error', text: e.message }); cfg.reload() } finally { setBusy('') }
+  }
+
+  const status = !cfg.data.address || !cfg.data.hasPassword
+    ? <span className="badge-amber">Chưa kết nối Gmail{isAdmin ? ' — bấm "Cài đặt email"' : ' — nhờ admin cài đặt'}</span>
+    : <span className="text-xs text-slate-500">
+        <span className="badge-green mr-1.5">Đã kết nối</span>{cfg.data.address}
+        {' · '}{cfg.data.enabled ? 'tự đọc hộp thư 5 phút/lần' : 'chưa bật tự đọc hộp thư'}
+        {st.lastCheck ? ` · lần đọc cuối ${when(st.lastCheck)}` : ''}
+        {st.lastError ? <span className="text-red-600 font-semibold"> · lỗi: {st.lastError}</span> : null}
+      </span>
+
+  return (
+    <div className="card">
+      <CardHead title={<><span className="section-no"><Mail size={15} /></span>Email &amp; phản hồi nhân viên{nOpen ? <span className="ml-2 badge-amber">{nOpen} chưa xử lý</span> : null}</>} onReload={() => { fb.reload(); cfg.reload(); contacts.reload() }} loading={fb.loading}>
+        {cfg.data.hasPassword && <button className="btn-secondary !py-2" disabled={!!busy} onClick={checkNow}><RefreshCw size={15} className={busy === 'check' ? 'animate-spin' : ''} /> Kiểm tra hộp thư ngay</button>}
+        {isAdmin && <button className="btn-secondary !py-2" onClick={() => setShowCfg(true)}><Settings2 size={15} /> Cài đặt email</button>}
+      </CardHead>
+      <div className="mb-3">{status}</div>
+      <div className="flex gap-1.5 mb-3 border-b border-slate-200">
+        {([['fb', `Phản hồi (${fb.data.length})`], ['send', 'Gửi bảng công cho NV'], ['contacts', `Danh bạ email (${contacts.data.length})`]] as const).map(([k, l]) => (
+          <button key={k} className={'px-3.5 py-2 -mb-px border-b-2 font-semibold text-sm ' + (tab === k ? 'border-brand-dark text-brand-ink' : 'border-transparent text-slate-500 hover:text-brand-ink')} onClick={() => setTab(k)}>{l}</button>
+        ))}
+      </div>
+      {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+      {tab === 'fb' && <FeedbackTab month={month} year={year} grid={grid} fb={fb} onOpenCell={onOpenCell} />}
+      {tab === 'send' && <SendTab month={month} year={year} grid={grid} cfg={cfg.data} contacts={contacts.data} setMsg={setMsg} />}
+      {tab === 'contacts' && <ContactsTab grid={grid} contacts={contacts} setMsg={setMsg} />}
+      {showCfg && <SettingsModal cfg={cfg.data} onClose={() => setShowCfg(false)} onSaved={() => cfg.reload()} />}
+    </div>
+  )
+}
+
+// ─── Phản hồi ────────────────────────────────────────────────────────────────
+
+function FeedbackTab({ month, year, grid, fb, onOpenCell }: { month: number; year: number; grid: Emp[]; fb: { data: FbRow[]; reload: () => void }; onOpenCell: (code: string, day: number) => void }) {
+  const [filter, setFilter] = useState<'open' | 'all' | 'done'>('open')
+  const rows = fb.data.filter(f => filter === 'all' || (filter === 'open' ? isOpenFb(f) : !isOpenFb(f)))
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <select className="input w-56" value={filter} onChange={e => setFilter(e.target.value as any)}>
+          <option value="open">Chưa xử lý ({fb.data.filter(isOpenFb).length})</option>
+          <option value="done">Đã xử lý ({fb.data.filter(f => !isOpenFb(f)).length})</option>
+          <option value="all">Tất cả ({fb.data.length})</option>
+        </select>
+        <span className="text-xs text-slate-500">Máy tự đọc thư nhân viên trả lời bảng công (hoặc thư từ email NV có nhắc chấm công / nghỉ phép), lọc ra <b>ngày</b> và <b>lý do</b>. Bấm vào ngày để mở ô công và sửa; xong thì chọn trạng thái.</span>
+      </div>
+      {!rows.length ? <Empty>{fb.data.length ? 'Không có phản hồi ở mục này.' : 'Chưa có phản hồi nào trong tháng này.'}</Empty> : (
+        <div className="space-y-2.5">{rows.map(f => <FeedbackItem key={f.id} f={f} month={month} year={year} grid={grid} reload={fb.reload} onOpenCell={onOpenCell} />)}</div>
+      )}
+    </div>
+  )
+}
+
+function FeedbackItem({ f, month, year, grid, reload, onOpenCell }: { f: FbRow; month: number; year: number; grid: Emp[]; reload: () => void; onOpenCell: (code: string, day: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const [editDays, setEditDays] = useState<string | null>(null)
+  const [note, setNote] = useState(f.adminNote ?? '')
+  const [err, setErr] = useState('')
+  const row = grid.find(g => g.code === f.code)
+  const patch = async (body: any) => { setErr(''); try { await api(`/api/cham-cong/feedback/${f.id}`, { method: 'PATCH', body }); reload() } catch (e: any) { setErr(e.message) } }
+  const lines = f.text.split('\n')
+  return (
+    <div className={'rounded-2xl border px-4 py-3 ' + (isOpenFb(f) ? 'border-amber-200 bg-amber-50/40' : 'border-slate-200 bg-white')}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={FB_STATUS[f.status]?.[1] ?? 'badge-slate'}>{FB_STATUS[f.status]?.[0] ?? f.status}</span>
+        {row ? <b className="text-brand-ink">{row.name}</b> : f.code ? <b className="text-brand-ink">{f.code}</b> : <span className="badge-red">Chưa rõ nhân viên</span>}
+        {f.code && <span className="text-xs text-slate-400">{f.code}</span>}
+        <span className="text-xs text-slate-500">· {f.fromName ? `${f.fromName} ` : ''}&lt;{f.fromEmail}&gt; · {when(f.receivedAt)}</span>
+        {!f.thisPeriod && <span className="badge-amber">Chưa rõ kỳ</span>}
+        <div className="flex-1" />
+        <select className="input !py-1 w-40 text-sm" value={f.status} onChange={e => patch({ status: e.target.value })}>
+          {Object.entries(FB_STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </div>
+      <div className="text-xs text-slate-500 mt-1 truncate" title={f.subject}>{f.subject}</div>
+      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+        <span className="text-xs font-semibold text-slate-600">Ngày nhắc tới:</span>
+        {editDays === null ? (<>
+          {f.days.length ? f.days.map(x => {
+            const c = row?.days[x.d - 1]
+            const can = !!(f.thisPeriod && row && c)
+            return (
+              <button key={x.d} disabled={!can} onClick={() => can && onOpenCell(f.code!, x.d)} title={can ? 'Mở ô công ngày này để xem call và sửa' : 'Không mở được (chưa rõ NV / kỳ khác)'}
+                className={'px-2 py-0.5 rounded-lg border text-[13px] font-semibold ' + (can ? 'bg-white border-sky-300 text-sky-800 hover:bg-sky-50' : 'bg-slate-50 border-slate-200 text-slate-500')}>
+                {dd(x.d)}/{dd(month)}{x.s === 'AM' ? ' sáng' : x.s === 'PM' ? ' chiều' : ''}{c ? <span className="ml-1 text-slate-500">· {c.v || '∅'}</span> : null}
+              </button>
+            )
+          }) : <span className="text-xs text-slate-400">máy không thấy ngày cụ thể</span>}
+          <button className="text-xs text-brand-link hover:underline ml-1" onClick={() => setEditDays(daysText(f.days))}>sửa ngày</button>
+        </>) : (<>
+          <input className="input !py-1 w-64 text-sm" value={editDays} onChange={e => setEditDays(e.target.value)} placeholder="VD: 5, 6 sáng, 12 chiều" autoFocus />
+          <button className="btn-primary !py-1 !px-3 text-sm" onClick={async () => { await patch({ days: parseDays(editDays) }); setEditDays(null) }}>Lưu</button>
+          <button className="btn-secondary !py-1 !px-3 text-sm" onClick={() => setEditDays(null)}>Hủy</button>
+        </>)}
+        {f.reasons.map(r => <span key={r} className="badge-slate">{r}</span>)}
+      </div>
+      <div className="mt-2 text-[13px] text-slate-700 whitespace-pre-wrap bg-white/70 rounded-xl border border-slate-100 px-3 py-2">
+        {open || lines.length <= 4 ? f.text : lines.slice(0, 4).join('\n') + ' …'}
+        {lines.length > 4 && <button className="block text-xs text-brand-link hover:underline mt-1" onClick={() => setOpen(!open)}>{open ? 'Thu gọn' : 'Xem đầy đủ'}</button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 mt-2">
+        {!f.code && <select className="input !py-1 w-64 text-sm" value="" onChange={e => e.target.value && patch({ code: e.target.value })}><option value="">Gán cho nhân viên…</option>{grid.map(g => <option key={g.code} value={g.code}>{g.code} · {g.name}</option>)}</select>}
+        {!f.thisPeriod && <button className="btn-secondary !py-1 !px-3 text-sm" onClick={() => patch({ month, year })}>Gán vào kỳ T{month}/{year}</button>}
+        <input className="input !py-1 flex-1 min-w-[240px] text-sm" value={note} onChange={e => setNote(e.target.value)} onBlur={() => note !== (f.adminNote ?? '') && patch({ adminNote: note })} placeholder="Ghi chú xử lý (VD: đã sửa ngày 5 thành x, QL xác nhận)" />
+        {f.handledBy && <span className="text-xs text-slate-400">Xử lý: {f.handledBy}</span>}
+      </div>
+      {err && <Alert>{err}</Alert>}
+    </div>
+  )
+}
+
+// ─── Gửi bảng công ───────────────────────────────────────────────────────────
+
+function SendTab({ month, year, grid, cfg, contacts, setMsg }: { month: number; year: number; grid: Emp[]; cfg: MailCfg; contacts: Contact[]; setMsg: (m: Msg) => void }) {
+  const logs = useApi<Log[]>(`/api/cham-cong/mail/send?month=${month}&year=${year}`, [])
+  const [deadline, setDeadline] = useState(addDays(3))
+  const [who, setWho] = useState('')
+  const [busy, setBusy] = useState('')
+  const [preview, setPreview] = useState<{ code: string; to: string; subject: string; html: string } | null>(null)
+  const emails = useMemo(() => new Map(contacts.map(c => [c.code, c.email])), [contacts])
+  const emps = grid.filter(g => !g.hidden)
+  const withMail = emps.filter(g => emails.has(g.code))
+  const noMail = emps.filter(g => !emails.has(g.code))
+  const lastSent = useMemo(() => { const m = new Map<string, Log>(); for (const l of logs.data) if (!m.has(l.code)) m.set(l.code, l); return m }, [logs.data])
+  const ready = cfg.hasPassword && !!cfg.address
+
+  async function doPreview(code: string) {
+    setBusy('preview')
+    try { setPreview(await api('/api/cham-cong/mail/send', { body: { month, year, preview: code, deadline } })) } catch (e: any) { setMsg({ kind: 'error', text: e.message }) } finally { setBusy('') }
+  }
+  async function send(codes: string[] | null) {
+    const n = codes ? codes.length : withMail.length
+    if (!confirm(`Gửi email bảng công tháng ${month}/${year} cho ${n} nhân viên?\n\nMỗi người chỉ nhận bảng công của chính mình, gửi từ ${cfg.address}.${deadline ? `\nHạn phản hồi: ${deadline.split('-').reverse().join('/')}` : ''}`)) return
+    setBusy('send'); setMsg(null)
+    try {
+      const r = await api<{ sent: number; failed: { code: string; error: string }[]; noEmail: string[] }>('/api/cham-cong/mail/send', { body: { month, year, codes, deadline } })
+      setMsg({ kind: r.failed.length ? 'warn' : 'ok', text: <>Đã gửi {r.sent} email.{r.failed.length ? <> Lỗi {r.failed.length}: {r.failed.slice(0, 5).map(f => `${f.code} (${f.error})`).join('; ')}</> : null}{r.noEmail.length ? <> · {r.noEmail.length} NV chưa có email (xem tab Danh bạ).</> : null}</> })
+      setPreview(null); logs.reload()
+    } catch (e: any) { setMsg({ kind: 'error', text: e.message }) } finally { setBusy('') }
+  }
+
+  if (!emps.length) return <Empty>Tính công tháng này trước, rồi gửi bảng công cho nhân viên.</Empty>
+  return (
+    <div className="space-y-3 text-sm">
+      {!ready && <Alert kind="warn">Chưa kết nối Gmail — admin bấm &quot;Cài đặt email&quot; để nhập mật khẩu ứng dụng trước khi gửi.</Alert>}
+      <div className="flex flex-wrap items-end gap-3">
+        <div><p className="label">Hạn nhân viên phản hồi</p><input type="date" className="input" value={deadline} onChange={e => setDeadline(e.target.value)} /></div>
+        <div><p className="label">Xem trước thư của</p>
+          <select className="input w-72" value={who} onChange={e => setWho(e.target.value)}><option value="">{withMail[0] ? `${withMail[0].code} · ${withMail[0].name}` : 'Chọn nhân viên'}</option>{emps.map(g => <option key={g.code} value={g.code}>{g.code} · {g.name}{emails.has(g.code) ? '' : ' (chưa có email)'}</option>)}</select>
+        </div>
+        <button className="btn-secondary" disabled={!!busy} onClick={() => doPreview(who || withMail[0]?.code || emps[0].code)}><Eye size={15} /> Xem trước</button>
+        <button className="btn-primary" disabled={!!busy || !ready || !withMail.length} onClick={() => send(null)}><Send size={15} /> {busy === 'send' ? 'Đang gửi…' : `Gửi cho ${withMail.length} NV có email`}</button>
+      </div>
+      <p className="text-xs text-slate-500">Mỗi nhân viên nhận <b>riêng bảng công của mình</b>: tổng công, lịch từng ngày, các ngày chưa đủ công kèm lý do, và hướng dẫn trả lời (ghi ngày + buổi + lý do). Thư trả lời tự hiện ở tab Phản hồi. Gmail cho gửi tối đa khoảng 500 thư/ngày.</p>
+      {noMail.length > 0 && <Alert kind="warn">{noMail.length} nhân viên chưa có email nên sẽ không nhận được thư: {noMail.slice(0, 12).map(g => g.name).join(', ')}{noMail.length > 12 ? '…' : ''} — bổ sung ở tab Danh bạ email.</Alert>}
+      <div className="max-h-[40vh] overflow-auto border border-slate-200 rounded-2xl">
+        <table className="w-full text-[13px]">
+          <thead className="sticky top-0"><tr><th className="px-3 text-left">Nhân viên</th><th className="px-3 text-left">Email</th><th className="px-3 text-left">Đã gửi</th><th className="px-3"></th></tr></thead>
+          <tbody>{emps.map(g => { const l = lastSent.get(g.code); return (
+            <tr key={g.code} className="border-t">
+              <td className="px-3 py-1.5"><b>{g.name}</b> <span className="text-slate-400">{g.code}</span></td>
+              <td className="px-3">{emails.get(g.code) ?? <span className="text-amber-700">chưa có</span>}</td>
+              <td className="px-3 text-slate-600">{l ? `${when(l.sentAt)}${l.sentBy ? ' · ' + l.sentBy : ''}` : '—'}</td>
+              <td className="px-3 text-right whitespace-nowrap">
+                <button className="text-brand-link hover:underline text-xs mr-3" onClick={() => doPreview(g.code)}>xem</button>
+                {emails.has(g.code) && ready && <button className="text-brand-link hover:underline text-xs" disabled={!!busy} onClick={() => send([g.code])}>{l ? 'gửi lại' : 'gửi'}</button>}
+              </td>
+            </tr>) })}</tbody>
+        </table>
+      </div>
+      {preview && (
+        <Modal title={`Xem trước — ${preview.subject}`} onClose={() => setPreview(null)} wide>
+          <p className="text-sm mb-2">Gửi tới: <b>{preview.to || '(chưa có email)'}</b> · Từ: <b>{cfg.address || '(chưa cài Gmail)'}</b></p>
+          {/* sandbox: nội dung thư hiển thị cô lập, không chạy script */}
+          <iframe sandbox="" srcDoc={preview.html} className="w-full h-[65vh] border border-slate-200 rounded-xl bg-white" title="Xem trước email" />
+          <div className="flex gap-2 mt-3">
+            {preview.to && ready && <button className="btn-primary" disabled={!!busy} onClick={() => send([preview.code])}><Send size={15} /> Gửi cho người này</button>}
+            <button className="btn-secondary" onClick={() => setPreview(null)}>Đóng</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+// ─── Danh bạ email ───────────────────────────────────────────────────────────
+
+function ContactsTab({ grid, contacts, setMsg }: { grid: Emp[]; contacts: { data: Contact[]; reload: () => void }; setMsg: (m: Msg) => void }) {
+  const [onlyMissing, setOnlyMissing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [edits, setEdits] = useState<Record<string, string>>({})
+  const by = useMemo(() => new Map(contacts.data.map(c => [c.code, c])), [contacts.data])
+  const rows = useMemo(() => {
+    const m = new Map<string, { code: string; name: string; c?: Contact }>()
+    for (const g of grid) m.set(g.code, { code: g.code, name: g.name, c: by.get(g.code) })
+    for (const c of contacts.data) if (!m.has(c.code)) m.set(c.code, { code: c.code, name: c.name ?? '', c })
+    return [...m.values()].filter(r => !onlyMissing || !r.c)
+  }, [grid, contacts.data, by, onlyMissing])
+  const nGridWith = grid.filter(g => by.has(g.code)).length
+
+  async function upload(fl: FileList | null) {
+    if (!fl?.[0]) return
+    setBusy(true); setMsg(null)
+    try {
+      const form = new FormData(); form.append('file', fl[0])
+      const r = await api<{ added: number; updated: number; kept: number; total: number }>('/api/cham-cong/contacts', { form })
+      setMsg({ kind: 'ok', text: `Đọc được ${r.total} email: thêm mới ${r.added}, cập nhật ${r.updated}${r.kept ? `, giữ nguyên ${r.kept} email đã nhập tay` : ''}.` })
+      contacts.reload()
+    } catch (e: any) { setMsg({ kind: 'error', text: e.message }) } finally { setBusy(false) }
+  }
+  async function save(code: string, name: string) {
+    const v = edits[code]
+    if (v === undefined || v === (by.get(code)?.email ?? '')) return
+    try { await api('/api/cham-cong/contacts', { method: 'PUT', body: { code, name, email: v } }); setEdits(e => { const n = { ...e }; delete n[code]; return n }); contacts.reload() } catch (e: any) { setMsg({ kind: 'error', text: `${code}: ${e.message}` }) }
+  }
+
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <span><b>{nGridWith}</b>/{grid.length} nhân viên trong bảng đã có email</span>
+        <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} /> Chỉ hiện NV chưa có email</label>
+        <div className="flex-1" />
+        <label className={'btn-secondary cursor-pointer ' + (busy ? 'opacity-50 pointer-events-none' : '')}><Upload size={15} /> {busy ? 'Đang đọc…' : 'Lấy email từ file Thông tin nhân sự'}<input type="file" accept=".xlsx,.xls" className="hidden" onChange={e => { upload(e.target.files); e.target.value = '' }} /></label>
+      </div>
+      <p className="text-xs text-slate-500">Máy đọc cột <b>Mã NV</b> + <b>Mail</b> ở mọi sheet (VD sheet 2 của file Thông tin nhân sự). Tải file vào mục Thông tin nhân sự ở phần 1 cũng tự cập nhật. Email sửa tay ở đây được giữ, file không ghi đè.</p>
+      <div className="max-h-[50vh] overflow-auto border border-slate-200 rounded-2xl">
+        <table className="w-full text-[13px]">
+          <thead className="sticky top-0"><tr><th className="px-3 text-left">Mã NV</th><th className="px-3 text-left">Tên</th><th className="px-3 text-left w-[45%]">Email</th><th className="px-3">Nguồn</th></tr></thead>
+          <tbody>{rows.map(r => (
+            <tr key={r.code} className="border-t">
+              <td className="px-3 py-1 tabular-nums">{r.code}</td>
+              <td className="px-3">{r.name}</td>
+              <td className="px-3 py-1"><input className="input !py-1 text-sm" value={edits[r.code] ?? r.c?.email ?? ''} placeholder="chưa có — nhập email" onChange={e => setEdits({ ...edits, [r.code]: e.target.value })} onBlur={() => save(r.code, r.name)} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /></td>
+              <td className="px-3 text-center">{r.c ? <span className={r.c.source === 'tay' ? 'badge-blue' : 'badge-slate'}>{r.c.source === 'tay' ? 'nhập tay' : 'file'}</span> : ''}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+// ─── Cài đặt Gmail (admin) ───────────────────────────────────────────────────
+
+function SettingsModal({ cfg, onClose, onSaved }: { cfg: MailCfg; onClose: () => void; onSaved: () => void }) {
+  const [address, setAddress] = useState(cfg.address)
+  const [senderName, setSenderName] = useState(cfg.senderName)
+  const [password, setPassword] = useState('')
+  const [enabled, setEnabled] = useState(cfg.enabled)
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState<Msg>(null)
+  async function save(extra: any = {}) {
+    setBusy('save'); setMsg(null)
+    try {
+      await api('/api/cham-cong/mail/settings', { method: 'PUT', body: { address, senderName, password, enabled, ...extra } })
+      setPassword(''); onSaved()
+      setMsg({ kind: 'ok', text: extra.clearPassword ? 'Đã xóa mật khẩu ứng dụng — ngắt kết nối Gmail.' : 'Đã lưu.' })
+      return true
+    } catch (e: any) { setMsg({ kind: 'error', text: e.message }); return false } finally { setBusy('') }
+  }
+  async function test() {
+    if (password && !(await save())) return
+    setBusy('test'); setMsg(null)
+    try {
+      const r = await api<{ smtp: string; imap: string }>('/api/cham-cong/mail/settings', { method: 'POST' })
+      const ok = r.smtp === 'ok' && r.imap === 'ok'
+      setMsg({ kind: ok ? 'ok' : 'error', text: <>Gửi thư: {r.smtp === 'ok' ? '✅ được' : '❌ ' + r.smtp}<br />Đọc thư: {r.imap === 'ok' ? '✅ được' : '❌ ' + r.imap}</> })
+    } catch (e: any) { setMsg({ kind: 'error', text: e.message }) } finally { setBusy('') }
+  }
+  return (
+    <Modal title="Cài đặt email chấm công (chỉ admin)" onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div><p className="label">Địa chỉ Gmail</p><input className="input" value={address} onChange={e => setAddress(e.target.value)} placeholder="ten@gmail.com" autoComplete="off" /></div>
+          <div><p className="label">Tên người gửi hiển thị</p><input className="input" value={senderName} onChange={e => setSenderName(e.target.value)} placeholder="Chấm công GP" /></div>
+        </div>
+        <div><p className="label">Mật khẩu ứng dụng (16 chữ cái do Google cấp — KHÔNG phải mật khẩu Gmail)</p>
+          <input className="input font-mono" type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="new-password" placeholder={cfg.hasPassword ? '•••••••• đã lưu — để trống nếu không đổi' : 'abcd efgh ijkl mnop'} />
+        </div>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Tự động đọc hộp thư 5 phút/lần để lấy phản hồi của nhân viên</label>
+        {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary" disabled={!!busy} onClick={() => save()}>{busy === 'save' ? 'Đang lưu…' : 'Lưu'}</button>
+          <button className="btn-secondary" disabled={!!busy || (!cfg.hasPassword && !password)} onClick={test}>{busy === 'test' ? 'Đang thử…' : 'Kiểm tra kết nối'}</button>
+          {cfg.hasPassword && <button className="btn-secondary !text-red-600" disabled={!!busy} onClick={() => confirm('Xóa mật khẩu ứng dụng đã lưu? Web sẽ ngừng gửi / đọc email.') && save({ clearPassword: true, enabled: false })}>Ngắt kết nối</button>}
+        </div>
+        <div className="rounded-2xl bg-[#f5f8fc] border border-slate-200 p-4">
+          <p className="font-bold text-brand-ink mb-1.5">Cách lấy mật khẩu ứng dụng (làm 1 lần, miễn phí)</p>
+          <ol className="list-decimal pl-5 space-y-1 text-slate-700">
+            <li>Đăng nhập Gmail trên máy tính → mở <b>myaccount.google.com</b> → mục <b>Bảo mật</b>.</li>
+            <li>Bật <b>Xác minh 2 bước</b> (nếu chưa bật) — bắt buộc để tạo mật khẩu ứng dụng.</li>
+            <li>Mở <b>myaccount.google.com/apppasswords</b> → đặt tên &quot;Cham cong&quot; → <b>Tạo</b> → Google hiện 16 chữ cái.</li>
+            <li>Dán 16 chữ vào ô trên → <b>Lưu</b> → <b>Kiểm tra kết nối</b> (cần cả 2 dòng ✅) → tích &quot;Tự động đọc hộp thư&quot; → <b>Lưu</b>.</li>
+          </ol>
+          <p className="mt-2 text-xs text-slate-600 flex gap-1.5"><ShieldCheck size={14} className="shrink-0 mt-0.5 text-emerald-600" /><span>Bảo mật: mật khẩu ứng dụng được <b>mã hóa</b> khi lưu và không bao giờ hiện lại. Web chỉ <b>đọc</b> thư (không xóa, không đánh dấu đã đọc) và chỉ lưu thư của nhân viên có trong danh bạ hoặc thư trả lời bảng công. Muốn ngắt hẳn: bấm &quot;Ngắt kết nối&quot; hoặc xóa mật khẩu ứng dụng tại myaccount.google.com/apppasswords. Nếu báo lỗi đọc thư: Gmail → Cài đặt → Chuyển tiếp và POP/IMAP → bật IMAP.</span></p>
+        </div>
+      </div>
+    </Modal>
+  )
+}

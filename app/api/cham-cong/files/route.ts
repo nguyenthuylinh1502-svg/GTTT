@@ -5,6 +5,7 @@ import PizZip from 'pizzip'
 import { handle, HttpError, requireUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { safeName, saveFileUnique } from '@/lib/storage'
+import { importContactsFromRoster } from '@/lib/chamcong/mailing'
 import { assertEditable, describeFile, detectKind, getPeriod, KIND_LABEL, SLOTS, type FileKind } from '@/lib/chamcong/service'
 
 export const dynamic = 'force-dynamic'
@@ -46,7 +47,11 @@ export const POST = handle(async (req: Request) => {
     if (want !== 'AUTO' && detected && detected !== want) note = `Lưu ý: nội dung giống "${KIND_LABEL[detected]}" — kiểm tra lại`
     const dir = `chamcong/${year}-${String(month).padStart(2, '0')}/${kind}`
     const { key, fileName } = await saveFileUnique(dir, it.name, it.buf)
-    const info = describeFile(kind!, it.buf, month, year)
+    let info = describeFile(kind!, it.buf, month, year)
+    // File thông tin nhân sự có cột Mail → cập nhật danh bạ email (email nhập tay trên web giữ nguyên)
+    if (kind === 'ROSTER') {
+      try { const c = await importContactsFromRoster(it.buf); if (c.total) info += ` · ${c.total} email (mới ${c.added}, cập nhật ${c.updated})` } catch { /* không chặn tải file */ }
+    }
     await prisma.ccFile.create({ data: { periodId: p.id, kind: kind!, fileName, fileKey: key, size: it.buf.length, info: note ? `${info} · ${note}` : info, uploadedBy: u.fullName || u.phone } })
     out.push({ fileName, kind, info, note })
   }
