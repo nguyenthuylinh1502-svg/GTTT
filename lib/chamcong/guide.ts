@@ -64,6 +64,7 @@ export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] 
     {
       title: 'Email & phản hồi nhân viên',
       items: [
+        'Kết nối Gmail (admin, làm 1 lần): tạo mật khẩu ứng dụng tại myaccount.google.com/apppasswords → "Cài đặt email" → dán 16 chữ → bấm "Lưu & kết nối". Thấy 2 dòng ✅ là web tự chạy.',
         'Danh bạ email lấy từ file Thông tin nhân sự (cột "Mã NV" + "Mail", sheet nào cũng được); thiếu thì nhập tay ở tab Danh bạ email.',
         'Tab "Gửi bảng công cho NV": xem trước rồi gửi — mỗi người chỉ nhận bảng công của chính mình (tổng công, lịch từng ngày, ngày chưa đủ công + lý do) và hướng dẫn trả lời: NGÀY + BUỔI + LÝ DO.',
         'Web tự đọc hộp thư 5 phút/lần (hoặc bấm "Kiểm tra hộp thư ngay"): thư trả lời của NV hiện ở tab Phản hồi, máy lọc sẵn ngày và lý do; ô ngày đó trên bảng có chấm xanh.',

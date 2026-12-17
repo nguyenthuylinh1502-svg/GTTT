@@ -82,7 +82,7 @@ export default function MailCard({ month, year, grid, fb, onOpenCell }: { month:
       {tab === 'fb' && <FeedbackTab month={month} year={year} grid={grid} fb={fb} onOpenCell={onOpenCell} />}
       {tab === 'send' && <SendTab month={month} year={year} grid={grid} cfg={cfg.data} contacts={contacts.data} setMsg={setMsg} />}
       {tab === 'contacts' && <ContactsTab grid={grid} contacts={contacts} setMsg={setMsg} />}
-      {showCfg && <SettingsModal cfg={cfg.data} onClose={() => setShowCfg(false)} onSaved={() => cfg.reload()} />}
+      {showCfg && <SettingsModal cfg={cfg.data} onClose={() => setShowCfg(false)} onSaved={() => cfg.reload()} onConnected={checkNow} />}
     </div>
   )
 }
@@ -300,7 +300,7 @@ function ContactsTab({ grid, contacts, setMsg }: { grid: Emp[]; contacts: { data
 
 // ─── Cài đặt Gmail (admin) ───────────────────────────────────────────────────
 
-function SettingsModal({ cfg, onClose, onSaved }: { cfg: MailCfg; onClose: () => void; onSaved: () => void }) {
+function SettingsModal({ cfg, onClose, onSaved, onConnected }: { cfg: MailCfg; onClose: () => void; onSaved: () => void; onConnected: () => void }) {
   const [address, setAddress] = useState(cfg.address)
   const [senderName, setSenderName] = useState(cfg.senderName)
   const [password, setPassword] = useState('')
@@ -316,13 +316,19 @@ function SettingsModal({ cfg, onClose, onSaved }: { cfg: MailCfg; onClose: () =>
       return true
     } catch (e: any) { setMsg({ kind: 'error', text: e.message }); return false } finally { setBusy('') }
   }
-  async function test() {
-    if (password && !(await save())) return
+  /** Lưu → thử gửi/đọc → nếu cả 2 được thì tự bật đọc hộp thư và đọc ngay lần đầu */
+  async function connect() {
+    if ((password || address !== cfg.address || senderName !== cfg.senderName) && !(await save())) return
     setBusy('test'); setMsg(null)
     try {
       const r = await api<{ smtp: string; imap: string }>('/api/cham-cong/mail/settings', { method: 'POST' })
       const ok = r.smtp === 'ok' && r.imap === 'ok'
-      setMsg({ kind: ok ? 'ok' : 'error', text: <>Gửi thư: {r.smtp === 'ok' ? '✅ được' : '❌ ' + r.smtp}<br />Đọc thư: {r.imap === 'ok' ? '✅ được' : '❌ ' + r.imap}</> })
+      const lines = <>Gửi thư: {r.smtp === 'ok' ? '✅ được' : '❌ ' + r.smtp}<br />Đọc thư: {r.imap === 'ok' ? '✅ được' : '❌ ' + r.imap}</>
+      if (!ok) { setMsg({ kind: 'error', text: lines }); return }
+      await api('/api/cham-cong/mail/settings', { method: 'PUT', body: { enabled: true } })
+      setEnabled(true); onSaved()
+      setMsg({ kind: 'ok', text: <>{lines}<br /><b>Đã kết nối xong</b> — web tự đọc hộp thư 5 phút/lần. Đang đọc hộp thư lần đầu…</> })
+      onConnected()
     } catch (e: any) { setMsg({ kind: 'error', text: e.message }) } finally { setBusy('') }
   }
   return (
@@ -338,8 +344,8 @@ function SettingsModal({ cfg, onClose, onSaved }: { cfg: MailCfg; onClose: () =>
         <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Tự động đọc hộp thư 5 phút/lần để lấy phản hồi của nhân viên</label>
         {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
         <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" disabled={!!busy} onClick={() => save()}>{busy === 'save' ? 'Đang lưu…' : 'Lưu'}</button>
-          <button className="btn-secondary" disabled={!!busy || (!cfg.hasPassword && !password)} onClick={test}>{busy === 'test' ? 'Đang thử…' : 'Kiểm tra kết nối'}</button>
+          <button className="btn-primary" disabled={!!busy || (!cfg.hasPassword && !password)} onClick={connect}>{busy === 'save' ? 'Đang lưu…' : busy === 'test' ? 'Đang kết nối Gmail…' : cfg.hasPassword && !password ? 'Kiểm tra kết nối' : 'Lưu & kết nối'}</button>
+          <button className="btn-secondary" disabled={!!busy} onClick={() => save()}>Chỉ lưu</button>
           {cfg.hasPassword && <button className="btn-secondary !text-red-600" disabled={!!busy} onClick={() => confirm('Xóa mật khẩu ứng dụng đã lưu? Web sẽ ngừng gửi / đọc email.') && save({ clearPassword: true, enabled: false })}>Ngắt kết nối</button>}
         </div>
         <div className="rounded-2xl bg-[#f5f8fc] border border-slate-200 p-4">
@@ -348,7 +354,7 @@ function SettingsModal({ cfg, onClose, onSaved }: { cfg: MailCfg; onClose: () =>
             <li>Đăng nhập Gmail trên máy tính → mở <b>myaccount.google.com</b> → mục <b>Bảo mật</b>.</li>
             <li>Bật <b>Xác minh 2 bước</b> (nếu chưa bật) — bắt buộc để tạo mật khẩu ứng dụng.</li>
             <li>Mở <b>myaccount.google.com/apppasswords</b> → đặt tên &quot;Cham cong&quot; → <b>Tạo</b> → Google hiện 16 chữ cái.</li>
-            <li>Dán 16 chữ vào ô trên → <b>Lưu</b> → <b>Kiểm tra kết nối</b> (cần cả 2 dòng ✅) → tích &quot;Tự động đọc hộp thư&quot; → <b>Lưu</b>.</li>
+            <li>Dán 16 chữ vào ô trên → bấm <b>Lưu &amp; kết nối</b>. Thấy 2 dòng ✅ là xong — web tự bật đọc hộp thư.</li>
           </ol>
           <p className="mt-2 text-xs text-slate-600 flex gap-1.5"><ShieldCheck size={14} className="shrink-0 mt-0.5 text-emerald-600" /><span>Bảo mật: mật khẩu ứng dụng được <b>mã hóa</b> khi lưu và không bao giờ hiện lại. Web chỉ <b>đọc</b> thư (không xóa, không đánh dấu đã đọc) và chỉ lưu thư của nhân viên có trong danh bạ hoặc thư trả lời bảng công. Muốn ngắt hẳn: bấm &quot;Ngắt kết nối&quot; hoặc xóa mật khẩu ứng dụng tại myaccount.google.com/apppasswords. Nếu báo lỗi đọc thư: Gmail → Cài đặt → Chuyển tiếp và POP/IMAP → bật IMAP.</span></p>
         </div>
