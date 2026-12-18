@@ -186,3 +186,17 @@
   #print-area { position: absolute; left: 0; top: 0; }
   .no-print { display: none !important; }
 }
+
+/* ── Trang đăng nhập: hiệu ứng nhẹ (tắt khi người dùng bật "giảm chuyển động") ── */
+@keyframes login-float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-9px) } }
+@keyframes login-orb { 0%, 100% { transform: translate(0, 0) scale(1) } 50% { transform: translate(32px, -22px) scale(1.08) } }
+@keyframes login-shine { 0% { transform: translateX(-130%) skewX(-20deg) } 60%, 100% { transform: translateX(330%) skewX(-20deg) } }
+@keyframes login-draw { from { stroke-dashoffset: 600 } to { stroke-dashoffset: 0 } }
+.login-float { animation: login-float 6s ease-in-out infinite }
+.login-orb { animation: login-orb 16s ease-in-out infinite }
+.login-shine { animation: login-shine 3.6s ease-in-out infinite }
+.login-draw { stroke-dasharray: 600; animation: login-draw 2.4s ease-out forwards }
+@media (prefers-reduced-motion: reduce) {
+  .login-float, .login-orb, .login-shine, .login-draw { animation: none }
+  .login-draw { stroke-dashoffset: 0 }
+}

@@ -3,7 +3,7 @@ import './globals.css'
 import { DEFAULT_THEME, THEME_BOOT } from '@/components/theme'
 
 export const metadata: Metadata = {
-  title: 'Quản lý Hợp đồng & Biểu mẫu',
+  title: 'Văn phòng số · Hợp đồng – Hồ sơ – Chấm công',
   description: 'Hợp đồng, phụ lục, dữ liệu Sale → Mẫu 08A & Biên bản nghiệm thu',
 }
 
