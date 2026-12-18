@@ -6,6 +6,7 @@ import { getPeriod } from '@/lib/chamcong/service'
 
 export const dynamic = 'force-dynamic'
 const STATUS = ['new', 'doing', 'done', 'nochange']
+const KIND = ['confirm', 'reject', 'reply']
 
 export const PATCH = handle(async (req: Request, { params }: { params: { id: string } }) => {
   const u = await requireUser('CHAM_CONG', 'edit')
@@ -16,6 +17,11 @@ export const PATCH = handle(async (req: Request, { params }: { params: { id: str
     if (!STATUS.includes(b.status)) throw new HttpError(400, 'Trạng thái không hợp lệ')
     data.status = b.status
     data.handledBy = u.fullName || u.phone
+  }
+  if (b.kind !== undefined) { // admin sửa loại khi máy hiểu sai
+    if (!KIND.includes(b.kind)) throw new HttpError(400, 'Loại phản hồi không hợp lệ')
+    data.kind = b.kind
+    if (b.status === undefined) data.status = b.kind === 'confirm' ? 'nochange' : 'new'
   }
   if (b.adminNote !== undefined) data.adminNote = String(b.adminNote ?? '').slice(0, 2000) || null
   if (b.code !== undefined) data.code = b.code ? String(b.code).trim().slice(0, 20) : null

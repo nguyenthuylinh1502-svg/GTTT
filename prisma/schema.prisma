@@ -328,6 +328,7 @@ model CcMailLog {
   messageId String   @unique
   sentBy    String?
   sentAt    DateTime @default(now())
+  deadline  DateTime? // hạn NV phản hồi / chốt công (admin chọn ngày + giờ khi gửi)
 
   @@index([periodId, code])
 }
@@ -345,6 +346,7 @@ model CcFeedback {
   receivedAt DateTime
   days       String   @default("[]") // JSON [{ d: ngày, s?: "AM" | "PM" }] — máy lọc từ nội dung, sửa được trên web
   reasons    String   @default("[]") // JSON string[] — lý do máy nhận ra (họp, đào tạo, khám SK…)
+  kind       String   @default("reply") // confirm = NV xác nhận đúng | reject = không xác nhận (kèm ngày + lý do) | reply = trả lời khác
   status     String   @default("new") // new | doing | done | nochange
   adminNote  String?
   handledBy  String?

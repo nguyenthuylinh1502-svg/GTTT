@@ -5,7 +5,7 @@ import { Calculator, Download, Upload, Trash2, Lock, Unlock, Search, Paintbrush,
 import { api, useApi, PageHeader, CardHead, Alert, Empty, Modal, MonthPicker, StatChip } from '@/components/ui'
 import { guideSections, describeChange } from '@/lib/chamcong/guide'
 import { RULE_CHANGE_KEYS, type RuleChange } from '@/lib/chamcong/ruleChanges'
-import MailCard, { isOpenFb, type FbRow } from './MailCard'
+import MailCard, { isOpenFb, ackOf, type FbRow } from './MailCard'
 
 type Slot = { kind: string; label: string; hint: string; required?: boolean }
 type FileRow = { id: number; kind: string; fileName: string; size: number; info: string | null; uploadedBy: string | null; createdAt: string }
@@ -56,6 +56,12 @@ export default function ChamCongPage() {
   const fbDays = useMemo(() => {
     const m: Record<string, Record<number, FbRow[]>> = {}
     for (const f of fb.data) if (f.thisPeriod && f.code && isOpenFb(f)) for (const x of f.days) ((m[f.code] ??= {})[x.d] ??= []).push(f)
+    return m
+  }, [fb.data])
+  // NV đã xác nhận / không xác nhận bảng công qua email (lần gửi gần nhất) → dấu cạnh tên
+  const acks = useMemo(() => {
+    const m: Record<string, FbRow> = {}
+    for (const c of new Set(fb.data.filter(f => f.thisPeriod && f.code).map(f => f.code!))) { const a = ackOf(fb.data, c); if (a && a.kind !== 'reply') m[c] = a }
     return m
   }, [fb.data])
   const [busy, setBusy] = useState('')
@@ -120,7 +126,7 @@ export default function ChamCongPage() {
 
       <GuideCard data={data} changes={rc.data} />
       <InputsCard key={ym} data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
-      <GridCard data={data} month={month} year={year} N={N} approved={approved} reload={reload} loading={loading} fbDays={fbDays} jump={jump} onJumpDone={() => setJump(null)} />
+      <GridCard data={data} month={month} year={year} N={N} approved={approved} reload={reload} loading={loading} fbDays={fbDays} acks={acks} jump={jump} onJumpDone={() => setJump(null)} />
       <MailCard month={month} year={year} grid={data.grid} fb={fb} onOpenCell={(code, day) => setJump({ code, day })} />
       <RulesCard data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} rc={rc} />
     </div>
@@ -254,7 +260,7 @@ function SlotBox({ slot, files, busy, disabled, onUpload, onRemove }: { slot: Sl
 
 // ─── 2. Bảng chấm công: lưới sửa từng ô ───────────────────────────────────
 
-function GridCard({ data, month, year, N, approved, reload, loading, fbDays, jump, onJumpDone }: { data: Data; month: number; year: number; N: number; approved: boolean; reload: () => void; loading: boolean; fbDays: Record<string, Record<number, FbRow[]>>; jump: { code: string; day: number } | null; onJumpDone: () => void }) {
+function GridCard({ data, month, year, N, approved, reload, loading, fbDays, acks, jump, onJumpDone }: { data: Data; month: number; year: number; N: number; approved: boolean; reload: () => void; loading: boolean; fbDays: Record<string, Record<number, FbRow[]>>; acks: Record<string, FbRow>; jump: { code: string; day: number } | null; onJumpDone: () => void }) {
   const [search, setSearch] = useState('')
   const [group, setGroup] = useState('')
   const [filter, setFilter] = useState<'all' | 'edited' | 'flag'>('all')
@@ -354,7 +360,9 @@ function GridCard({ data, month, year, N, approved, reload, loading, fbDays, jum
                   <tr key={g.code} className={g.hidden ? 'opacity-40' : ''}>
                     <td className={'sticky left-0 z-10 px-3 py-1.5 border-b border-r border-slate-200 shadow-[2px_0_4px_rgba(15,42,71,0.06)] ' + zebra}>
                       <button className="text-left font-semibold text-brand-ink hover:text-brand-accent hover:underline whitespace-nowrap" title={`${g.group}${g.position ? ' · ' + g.position : ''} — bấm để sửa phép / tình trạng / ghi chú`} onClick={() => setEmp(g)}>{g.name}</button>
-                      <div className="text-[11px] text-slate-400 whitespace-nowrap">{g.code}{g.isManager && <span className="ml-1.5 text-indigo-600 font-semibold">· QL</span>}{g.hidden && <span className="ml-1.5 text-red-600 font-semibold">· ẩn khi xuất</span>}</div>
+                      <div className="text-[11px] text-slate-400 whitespace-nowrap">{g.code}{g.isManager && <span className="ml-1.5 text-indigo-600 font-semibold">· QL</span>}{g.hidden && <span className="ml-1.5 text-red-600 font-semibold">· ẩn khi xuất</span>}{acks[g.code] && (acks[g.code].kind === 'confirm'
+                        ? <span className="ml-1.5 text-emerald-700 font-semibold" title="NV đã xác nhận bảng công qua email">· ✅ đã xác nhận</span>
+                        : <span className={'ml-1.5 font-semibold ' + (isOpenFb(acks[g.code]) ? 'text-red-600' : 'text-slate-500')} title="NV không xác nhận bảng công — xem tab Phản hồi ở mục Email">· ❌ không xác nhận{isOpenFb(acks[g.code]) ? '' : ' (đã xử lý)'}</span>)}</div>
                     </td>
                     {Array.from({ length: N }, (_, i) => i + 1).map(d => {
                       const c = g.days[d - 1]

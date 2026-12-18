@@ -17,20 +17,27 @@ export async function getMailPublic(): Promise<MailPublic> {
 }
 
 export async function saveMailSettings(v: { address?: string; senderName?: string; password?: string; clearPassword?: boolean; enabled?: boolean }) {
-  if (v.address !== undefined) {
-    const a = v.address.trim().toLowerCase()
-    if (a && !isEmail(a)) throw new Error('Địa chỉ Gmail không hợp lệ')
+  // Kiểm tra trước, chưa ghi gì: sai ở đâu là không lưu gì cả
+  const a = v.address !== undefined ? v.address.trim().toLowerCase() : undefined
+  if (a && !isEmail(a)) throw new Error('Địa chỉ Gmail không hợp lệ')
+  let p: string | undefined
+  if (!v.clearPassword && v.password) {
+    p = v.password.replace(/[\s\u200b-\u200d\ufeff]+/g, '') // Google hiển thị dạng "abcd efgh ijkl mnop"
+    // Mật khẩu ứng dụng Google luôn là 16 chữ cái thường. Sai dạng → không lưu (tránh lưu nhầm mật khẩu Gmail thật).
+    if (!/^[a-z]{16}$/.test(p)) {
+      throw new Error(/[A-Z]/.test(p)
+        ? 'Đây không phải mật khẩu ứng dụng: mật khẩu ứng dụng Google chỉ gồm 16 chữ cái THƯỜNG, còn ô này có chữ HOA. Đừng nhập mật khẩu đăng nhập Gmail — hãy tạo mật khẩu ứng dụng rồi bấm sao chép 16 chữ trong khung của Google và dán vào. Chưa lưu gì.'
+        : `Mật khẩu ứng dụng phải đúng 16 chữ cái thường (vd: abcd efgh ijkl mnop) — ô này có ${p.length} ký tự${/[^a-zA-Z]/.test(p) ? ', có số / ký hiệu' : ''}. Sao chép lại 16 chữ trong khung của Google rồi dán. Chưa lưu gì.`)
+    }
+  }
+  if (a !== undefined) {
     const old = await getSetting(K.address)
     await setSetting(K.address, a || null)
     if (old !== (a || null)) await setSetting(K.state, null) // đổi hộp thư → đọc lại từ đầu
   }
   if (v.senderName !== undefined) await setSetting(K.senderName, v.senderName.trim().slice(0, 80) || null)
   if (v.clearPassword) await setSetting(K.password, null)
-  else if (v.password) {
-    const p = v.password.replace(/\s+/g, '') // Google hiển thị mật khẩu ứng dụng dạng "abcd efgh ijkl mnop"
-    if (p.length < 8 || p.length > 64) throw new Error('Mật khẩu ứng dụng không hợp lệ (thường là 16 chữ cái)')
-    await setSetting(K.password, encryptSecret(p))
-  }
+  else if (p) await setSetting(K.password, encryptSecret(p))
   if (v.enabled !== undefined) await setSetting(K.enabled, v.enabled ? '1' : '0')
 }
 

@@ -1,6 +1,6 @@
 // Email chấm công: danh bạ email NV, soạn + gửi bảng công cá nhân, đọc thư trả lời → lọc ngày / lý do → lưu phản hồi.
 import { prisma } from '@/lib/prisma'
-import { mailAuth, saveMailState, getMailState, getMailPublic } from '@/lib/mail/config'
+import { mailAuth, saveMailState, getMailState, getMailPublic, saveMailSettings } from '@/lib/mail/config'
 import { buildMessage, newMessageId, parseHeaderBlock, parseMessage } from '@/lib/mail/mime'
 import { smtpSend } from '@/lib/mail/smtp'
 import { ImapClient, imapDate } from '@/lib/mail/imap'
@@ -36,21 +36,41 @@ export const SUBJECT_TAG = 'Chấm công GP'
 export function attendanceSubject(row: { code: string; name: string }, month: number, year: number) {
   return `[${SUBJECT_TAG} T${month}/${year}] Xác nhận ngày công – ${row.code} ${row.name}`
 }
+// Tiêu đề thư khi NV bấm nút trong email — máy đọc tiêu đề này để biết NV xác nhận hay không
+const CONFIRM_MARK = 'XÁC NHẬN ĐÚNG', REJECT_MARK = 'KHÔNG XÁC NHẬN'
+const answerSubject = (mark: string, row: { code: string; name: string }, month: number, year: number) => `[${SUBJECT_TAG} T${month}/${year}] ${mark} – ${row.code} ${row.name}`
+const mailto = (to: string, subject: string, body: string) => `mailto:${encodeURIComponent(to).replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(/\r?\n/g, '\r\n'))}`
+
+/** Hạn phản hồi "YYYY-MM-DDTHH:mm" (giờ máy chủ = giờ Việt Nam) → Date */
+export function parseDeadline(v: unknown): Date | null {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v) : null
+  if (!m) return null
+  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
+  return isNaN(+d) || d.getDate() !== +m[3] || +m[4] > 23 || +m[5] > 59 ? null : d
+}
+const THU = ['Chủ nhật', 'thứ Hai', 'thứ Ba', 'thứ Tư', 'thứ Năm', 'thứ Sáu', 'thứ Bảy']
+/** "17:00 thứ Sáu, 18/12/2026" */
+export const fmtDeadline = (d: Date) => `${dd(d.getHours())}:${dd(d.getMinutes())} ${THU[d.getDay()]}, ${dd(d.getDate())}/${dd(d.getMonth() + 1)}/${d.getFullYear()}`
 
 /** Ngày "không đủ công" (có Ro) kèm lý do máy ghi — để NV biết cần phản hồi ngày nào */
 function shortDays(row: GridRow) {
   return row.days.map((c, i) => ({ c, d: i + 1 })).filter(x => x.c && x.c.v.includes('Ro')).map(x => ({ d: x.d, v: x.c!.v, why: (x.c!.note ?? '').split('\n').filter(l => !/^Sửa tay/.test(l)).slice(0, 3).join('; ') }))
 }
 
-export function attendanceMail(row: GridRow, month: number, year: number, deadline: string | null, senderName: string) {
+export function attendanceMail(row: GridRow, month: number, year: number, deadline: Date | null, senderName: string, replyTo: string) {
   const N = new Date(year, month, 0).getDate()
   const dow = (d: number) => new Date(year, month - 1, d).getDay()
   const s = row.sum
   const sums: [string, number][] = [['Tổng công tính lương', s.Tong], ['Ngày làm việc (TG)', s.TG], ['Phép', s.P], ['Nghỉ không lương (Ro)', s.Ro], ['Lễ / Tết', s.L + s.T], ['Việc riêng có lương (R)', s.R], ['Online', s.ONL], ['Công tác', s.CT], ['Thai sản', s.TS]]
   const shown = sums.filter(([k, v], i) => i < 4 || v)
   const short = shortDays(row)
-  const dl = deadline ? deadline.split('-').reverse().join('/') : ''
+  const dl = deadline ? fmtDeadline(deadline) : ''
   const subject = attendanceSubject(row, month, year)
+  // 2 nút: mở sẵn thư trả lời (mailto) — NV chỉ cần bấm Gửi; không mở cổng web nào ra ngoài
+  const okBody = `Em xác nhận bảng công tháng ${month}/${year} là đúng.\n\n${row.name} – ${row.code}`
+  const noBody = `Em KHÔNG xác nhận bảng công tháng ${month}/${year}.\nCác ngày chưa đúng (mỗi dòng ghi: ngày – buổi sáng/chiều – lý do):\n- Ngày \n- Ngày \n\n${row.name} – ${row.code}`
+  const okLink = mailto(replyTo, answerSubject(CONFIRM_MARK, row, month, year), okBody)
+  const noLink = mailto(replyTo, answerSubject(REJECT_MARK, row, month, year), noBody)
 
   // Bản chữ thường (cho ứng dụng thư không hiện HTML)
   const text = [
@@ -65,9 +85,11 @@ export function attendanceMail(row: GridRow, month: number, year: number, deadli
     Array.from({ length: N }, (_, i) => `${dd(i + 1)}/${dd(month)} ${WD[dow(i + 1)]}: ${row.days[i]?.v || '—'}`).join('\n'),
     '',
     ...(short.length ? ['Ngày chưa đủ công:', ...short.map(x => `- ${dd(x.d)}/${dd(month)} (${WD[dow(x.d)]}): ${x.v}${x.why ? ' — ' + x.why : ''}`), ''] : []),
-    'NẾU CÓ NGÀY CHƯA ĐÚNG: bấm "Trả lời" email này' + (dl ? ` trước ngày ${dl}` : '') + ', ghi rõ NGÀY + BUỔI + LÝ DO.',
-    `Ví dụ: "Ngày 05/${dd(month)} chiều: họp nhóm tại văn phòng" hoặc "Ngày 12/${dd(month)}: đi khám sức khỏe, đã báo QL".`,
-    'Bảng công đúng thì không cần trả lời.',
+    ...(dl ? [`HẠN PHẢN HỒI: trước ${dl}. Sau thời hạn này bảng công sẽ được chốt.`, ''] : []),
+    'Vui lòng bấm "Trả lời" email này:',
+    '- Bảng công ĐÚNG: ghi "XÁC NHẬN".',
+    '- Bảng công CHƯA ĐÚNG: ghi "KHÔNG XÁC NHẬN" + NGÀY + BUỔI + LÝ DO.',
+    `  Ví dụ: "Ngày 05/${dd(month)} chiều: họp nhóm tại văn phòng" hoặc "Ngày 12/${dd(month)}: đi khám sức khỏe, đã báo QL".`,
     '',
     `Ký hiệu: ${LEGEND}`,
     '',
@@ -90,10 +112,13 @@ export function attendanceMail(row: GridRow, month: number, year: number, deadli
 <table style="border-collapse:collapse;margin:8px 0">${shown.map(([k, v], i) => `<tr><td style="padding:3px 12px 3px 0;color:#475569">${esc(k)}</td><td style="padding:3px 0;font-weight:700;${i === 0 ? 'font-size:16px;color:#0f2a47' : ''}${k.includes('Ro') && v ? 'color:#b91c1c' : ''}">${fmt(v)}</td></tr>`).join('')}<tr><td style="padding:3px 12px 3px 0;color:#475569">Phép còn lại sau tháng</td><td style="padding:3px 0;font-weight:700">${fmt(row.phepTonSau)}</td></tr></table>
 <table style="border-collapse:collapse;margin:10px 0"><tr>${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(w => `<th style="border:1px solid #e5e7eb;background:#0f2a47;color:#fff;padding:4px;font-size:12px">${w}</th>`).join('')}</tr>${weeks}</table>
 ${short.length ? `<p style="margin:12px 0 4px"><b>Ngày chưa đủ công:</b></p><ul style="margin:0;padding-left:18px">${short.map(x => `<li><b>${dd(x.d)}/${dd(month)} (${WD[dow(x.d)]}): ${esc(x.v)}</b>${x.why ? ' — ' + esc(x.why) : ''}</li>`).join('')}</ul>` : ''}
-<div style="margin:14px 0;padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px">
-<b>Nếu có ngày chưa đúng:</b> bấm <b>Trả lời</b> email này${dl ? ` <b>trước ngày ${esc(dl)}</b>` : ''}, ghi rõ <b>NGÀY + BUỔI + LÝ DO</b>.<br>
-Ví dụ: <i>"Ngày 05/${dd(month)} chiều: họp nhóm tại văn phòng"</i> hoặc <i>"Ngày 12/${dd(month)}: đi khám sức khỏe, đã báo QL"</i>.<br>
-Bảng công đúng thì không cần trả lời.</div>
+<div style="margin:16px 0;padding:12px 14px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px">
+${dl ? `<p style="margin:0 0 10px;font-size:15px"><b>Hạn phản hồi: <span style="color:#b91c1c">trước ${esc(dl)}</span></b><br><span style="font-size:13px;color:#475569">Sau thời hạn này bảng công sẽ được chốt.</span></p>` : ''}
+<p style="margin:0 0 10px">Bạn kiểm tra bảng công rồi bấm <b>một</b> trong hai nút:</p>
+<table role="presentation" style="border-collapse:separate;border-spacing:0 8px"><tr><td style="padding-right:10px"><a href="${esc(okLink)}" style="display:inline-block;padding:12px 22px;background:#16a34a;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;border-radius:8px">✅ XÁC NHẬN ĐÚNG</a></td>
+<td><a href="${esc(noLink)}" style="display:inline-block;padding:12px 22px;background:#dc2626;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;border-radius:8px">❌ KHÔNG XÁC NHẬN</a></td></tr></table>
+<p style="margin:6px 0 0;font-size:13px;color:#475569">Bấm nút sẽ mở sẵn thư trả lời — <b>Xác nhận</b>: chỉ cần bấm Gửi. <b>Không xác nhận</b>: ghi thêm <b>NGÀY + BUỔI + LÝ DO</b> rồi bấm Gửi, ví dụ <i>"Ngày 05/${dd(month)} chiều: họp nhóm tại văn phòng"</i>.<br>
+Nếu nút không mở được: bấm <b>Trả lời</b> email này và ghi <b>XÁC NHẬN</b> hoặc <b>KHÔNG XÁC NHẬN</b> + ngày, buổi, lý do.</p></div>
 <p style="font-size:12px;color:#64748b">Ký hiệu: ${esc(LEGEND)}</p>
 <p style="font-size:12px;color:#64748b">${esc(senderName)} — email gửi tự động từ hệ thống chấm công.</p></div>`
   return { subject, text, html }
@@ -106,24 +131,26 @@ async function periodGrid(month: number, year: number) {
 }
 
 /** Xem trước thư của 1 NV (không gửi) */
-export async function previewMail(month: number, year: number, code: string, deadline: string | null) {
+export async function previewMail(month: number, year: number, code: string, deadline: Date | null) {
   const { grid } = await periodGrid(month, year)
   const row = grid.find(g => g.code === code) ?? grid[0]
   if (!row) throw new Error('Không có nhân viên')
   const c = await prisma.ccContact.findUnique({ where: { code: row.code } })
   const cfg = await getMailPublic()
-  return { code: row.code, to: c?.email ?? '', ...attendanceMail(row, month, year, deadline, cfg.senderName) }
+  return { code: row.code, to: c?.email ?? '', ...attendanceMail(row, month, year, deadline, cfg.senderName, cfg.address || 'email-cham-cong@chua-cai-dat') }
 }
 
 /** Gửi bảng công cá nhân cho từng NV có email. codes = null → tất cả. */
-export async function sendAttendanceMails(month: number, year: number, codes: string[] | null, deadline: string | null, by: string) {
+export async function sendAttendanceMails(month: number, year: number, codes: string[] | null, deadline: Date | null, by: string) {
+  if (!deadline) throw new Error('Chọn ngày + giờ hạn phản hồi trước khi gửi')
+  if (+deadline <= Date.now()) throw new Error(`Hạn phản hồi (${fmtDeadline(deadline)}) đã qua — chọn lại`)
   const auth = await mailAuth()
   const { p, grid } = await periodGrid(month, year)
   const contacts = new Map((await prisma.ccContact.findMany()).map(c => [c.code, c.email]))
   const rows = grid.filter(g => !codes || codes.includes(g.code))
   const noEmail = rows.filter(g => !contacts.get(g.code)).map(g => g.code)
   const items = rows.filter(g => contacts.get(g.code)).map(g => {
-    const m = attendanceMail(g, month, year, deadline, auth.senderName)
+    const m = attendanceMail(g, month, year, deadline, auth.senderName, auth.user)
     const messageId = newMessageId(auth.user.split('@')[1] || 'mail.local')
     return { code: g.code, to: contacts.get(g.code)!, subject: m.subject, messageId, raw: buildMessage({ fromName: auth.senderName, from: auth.user, to: contacts.get(g.code)!, subject: m.subject, text: m.text, html: m.html, messageId }) }
   })
@@ -133,7 +160,7 @@ export async function sendAttendanceMails(month: number, year: number, codes: st
     const it = items.find(i => i.to === to && !sentCodes.includes(i.code))
     if (!it) return
     sentCodes.push(it.code)
-    await prisma.ccMailLog.create({ data: { periodId: p.id, code: it.code, email: it.to, subject: it.subject, messageId: it.messageId, sentBy: by } })
+    await prisma.ccMailLog.create({ data: { periodId: p.id, code: it.code, email: it.to, subject: it.subject, messageId: it.messageId, sentBy: by, deadline } })
   })
   const codeOf = (to: string) => items.find(i => i.to === to)?.code ?? to
   return { sent: res.ok, failed: res.failed.map(f => ({ code: codeOf(f.to), error: f.error })), noEmail }
@@ -165,16 +192,19 @@ export type FbDay = { d: number; s?: 'AM' | 'PM' }
 
 /** Lọc các ngày NV nhắc tới: "ngày 5", "ngày 5, 6 và 12", "từ ngày 5 đến 7", "5/11", "05/11/2026" */
 export function extractDays(text: string, month: number, year: number): FbDay[] {
-  const t = plain(text)
+  const t = text.split(/\r?\n/).map(l => plain(l)).join('\n') // chuẩn hóa từng dòng — giữ chỗ xuống dòng để không lấy "sáng/chiều" của dòng khác
+    .replace(/\(\s*moi dong ghi[^)]*\)/g, x => ' '.repeat(x.length)) // bỏ dòng gợi ý của mẫu thư "Không xác nhận" (có chữ sáng/chiều)
+    .replace(/\b(ngay|ng)\s*:\s*(?=\d)/g, (x, w) => w + ' '.repeat(x.length - w.length)) // "ngày: 5" → "ngay 5" (giữ nguyên độ dài)
   const N = new Date(year, month, 0).getDate()
   const found = new Map<number, FbDay>()
-  // Buổi: chữ "sáng" / "chiều" gần ngày đó nhất (trước ≤ 18 ký tự hoặc sau ≤ 22 ký tự)
+  // Buổi: chữ "sáng" / "chiều" gần ngày đó nhất (trước ≤ 18 ký tự hoặc sau ≤ 22 ký tự), cùng dòng / cùng câu
   const sess = (a: number, b: number): 'AM' | 'PM' | undefined => {
     let best: { s: 'AM' | 'PM'; dist: number } | null = null
     for (const m of t.matchAll(/\b(sang|chieu)\b/g)) {
       const st = m.index!, en = st + m[0].length
       const dist = en <= a ? a - en : st >= b ? st - b : 0
       if ((en <= a && dist > 18) || (st >= b && dist > 22)) continue
+      if (/\n|;|\.\s/.test(en <= a ? t.slice(en, a) : st >= b ? t.slice(b, st) : '')) continue // khác dòng / khác câu
       if (!best || dist < best.dist) best = { s: m[1] === 'sang' ? 'AM' : 'PM', dist }
     }
     return best?.s
@@ -186,7 +216,7 @@ export function extractDays(text: string, month: number, year: number): FbDay[] 
     else if (cur.s && s && cur.s !== s) delete cur.s // cả 2 buổi
   }
   // dd/mm(/yyyy)
-  for (const m of t.matchAll(/(?<![\d.\/-])(\d{1,2})\s*[\/.-]\s*(\d{1,2})(?:\s*[\/.-]\s*(\d{2,4}))?(?![\d:h])/g)) {
+  for (const m of t.matchAll(/(?<![\d.\/-])(\d{1,2})\s*[\/.-]\s*(\d{1,2})(?:\s*[\/.-]\s*(\d{2,4}))?(?!\d|:\d|h)/g)) {
     const d = +m[1], mo = +m[2], y = m[3] ? +m[3] : null
     if (mo !== month || (y && y !== year && y !== year % 100)) continue
     add(d, sess(m.index!, m.index! + m[0].length))
@@ -224,6 +254,17 @@ const REASONS: [string, RegExp][] = [
 export function detectReasons(text: string): string[] {
   const t = plain(text)
   return REASONS.filter(([, re]) => re.test(t)).map(([k]) => k)
+}
+
+// Phân loại thư trả lời: xác nhận đúng / không xác nhận / trả lời khác
+const NEG = /khong xac nhan|chua xac nhan|khong dong y|chua dong y|chua dung|khong dung|bi sai|\bsai\b|bi nham|nham lan|nham ngay|thieu cong|chua du|khieu nai|dieu chinh|sua lai/
+const POS = /xac nhan|dong y|\bok\b|\boke\b|\bdung roi\b|\bda dung\b|la dung|chinh xac|khong (co )?(gi|van de)/
+export function classifyReply(subject: string, text: string, nDays: number): 'confirm' | 'reject' | 'reply' {
+  const s = plain(subject), t = plain(text)
+  if (/khong xac nhan/.test(s)) return 'reject'
+  if (/xac nhan dung/.test(s)) return NEG.test(t) || nDays ? 'reject' : 'confirm' // bấm Xác nhận nhưng lại ghi khiếu nại → coi là không xác nhận
+  if (NEG.test(t) || nDays) return 'reject'
+  return POS.test(t) ? 'confirm' : 'reply'
 }
 
 const RELEVANT = /cham cong|ngay cong|bang cong|tinh cong|cong thang|check call|check in|quen check|nghi phep|xin nghi|thieu cong|tru cong/
@@ -285,11 +326,14 @@ export async function pollMailbox(): Promise<{ checked: number; added: number }>
         const when = m.date ?? new Date()
         const ym = per ? { month: per.month, year: per.year } : { month: when.getMonth() === 0 ? 12 : when.getMonth(), year: when.getMonth() === 0 ? when.getFullYear() - 1 : when.getFullYear() }
 
+        const days = extractDays(text, ym.month, ym.year)
+        const kind = tagged || log ? classifyReply(m.subject, text, days.length) : 'reply' // thư khác (VD xin nghỉ phép) không tính là xác nhận / không xác nhận
         await prisma.ccFeedback.create({
           data: {
             messageId, periodId, code, fromEmail: m.from.address || hd.from.address, fromName: m.from.name || null,
             subject: m.subject.slice(0, 300), text: text || '(thư không có nội dung chữ)', receivedAt: when,
-            days: JSON.stringify(extractDays(text, ym.month, ym.year)), reasons: JSON.stringify(detectReasons(text)),
+            days: JSON.stringify(days), reasons: JSON.stringify(detectReasons(text)),
+            kind, status: kind === 'confirm' ? 'nochange' : 'new', // xác nhận đúng → không cần xử lý
           },
         })
         added++
@@ -298,8 +342,14 @@ export async function pollMailbox(): Promise<{ checked: number; added: number }>
     await saveMailState({ uidValidity: box.uidValidity, lastUid: Math.max(st.uidValidity === box.uidValidity ? st.lastUid ?? 0 : 0, ...uids), lastCheck: new Date().toISOString(), lastError: null, lastAdded: added })
     return { checked: uids.length, added }
   } catch (e: any) {
-    await saveMailState({ lastCheck: new Date().toISOString(), lastError: String(e?.message ?? e).slice(0, 300) }).catch(() => {})
-    throw e
+    let msg = String(e?.message ?? e)
+    // Sai mật khẩu → tạm tắt tự đọc (không thử lại mỗi 5 phút — Google có thể coi là đăng nhập đáng ngờ). Kết nối lại thành công sẽ tự bật lại.
+    if (/AUTHENTICATIONFAILED|Invalid credentials|từ chối đăng nhập/i.test(msg)) {
+      await saveMailSettings({ enabled: false }).catch(() => {})
+      msg = 'Đã tạm tắt tự đọc hộp thư vì Gmail từ chối mật khẩu ứng dụng — admin vào "Cài đặt email" nhập lại. ' + msg
+    }
+    await saveMailState({ lastCheck: new Date().toISOString(), lastError: msg.slice(0, 300) }).catch(() => {})
+    throw new Error(msg)
   } finally {
     imap?.close()
     g.__ccMailPolling = false

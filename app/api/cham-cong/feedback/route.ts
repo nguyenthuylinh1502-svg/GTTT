@@ -12,7 +12,16 @@ export const GET = handle(async (req: Request) => {
   const { month, year } = monthYear(new URL(req.url).searchParams)
   const p = await prisma.ccPeriod.findUnique({ where: { year_month: { year, month } } })
   const rows = await prisma.ccFeedback.findMany({ where: { OR: [{ periodId: p?.id ?? -1 }, { periodId: null }] }, orderBy: { receivedAt: 'desc' }, take: 500 })
-  return NextResponse.json(rows.map(r => ({ ...r, days: JSON.parse(r.days), reasons: JSON.parse(r.reasons), thisPeriod: r.periodId === p?.id })))
+  // Lần gửi gần nhất cho từng NV: hạn phản hồi (→ trễ hạn) và giờ gửi (→ trả lời trước lần gửi lại thì không tính)
+  const last = new Map<string, { sentAt: Date; deadline: Date | null }>()
+  if (p) for (const l of await prisma.ccMailLog.findMany({ where: { periodId: p.id }, orderBy: { sentAt: 'desc' }, select: { code: true, sentAt: true, deadline: true } })) if (!last.has(l.code)) last.set(l.code, l)
+  return NextResponse.json(rows.map(r => {
+    const l = r.periodId === p?.id && r.code ? last.get(r.code) : undefined
+    return {
+      ...r, days: JSON.parse(r.days), reasons: JSON.parse(r.reasons), thisPeriod: r.periodId === p?.id,
+      deadline: l?.deadline ?? null, late: !!l?.deadline && r.receivedAt > l.deadline, beforeResend: !!l && r.receivedAt < l.sentAt,
+    }
+  }))
 })
 
 export const POST = handle(async () => {

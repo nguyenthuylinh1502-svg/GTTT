@@ -66,8 +66,9 @@ export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] 
       items: [
         'Kết nối Gmail (admin, làm 1 lần): tạo mật khẩu ứng dụng tại myaccount.google.com/apppasswords → "Cài đặt email" → dán 16 chữ → bấm "Lưu & kết nối". Thấy 2 dòng ✅ là web tự chạy.',
         'Danh bạ email lấy từ file Thông tin nhân sự (cột "Mã NV" + "Mail", sheet nào cũng được); thiếu thì nhập tay ở tab Danh bạ email.',
-        'Tab "Gửi bảng công cho NV": xem trước rồi gửi — mỗi người chỉ nhận bảng công của chính mình (tổng công, lịch từng ngày, ngày chưa đủ công + lý do) và hướng dẫn trả lời: NGÀY + BUỔI + LÝ DO.',
-        'Web tự đọc hộp thư 5 phút/lần (hoặc bấm "Kiểm tra hộp thư ngay"): thư trả lời của NV hiện ở tab Phản hồi, máy lọc sẵn ngày và lý do; ô ngày đó trên bảng có chấm xanh.',
+        'Tab "Gửi bảng công cho NV": chọn NGÀY + GIỜ hạn phản hồi & chốt công → xem trước → gửi. Mỗi người chỉ nhận bảng công của chính mình (tổng công, lịch từng ngày, ngày chưa đủ công + lý do) kèm 2 nút "✅ Xác nhận đúng" / "❌ Không xác nhận".',
+        'NV bấm nút → điện thoại / Gmail mở sẵn thư trả lời: xác nhận thì bấm Gửi; không xác nhận thì ghi NGÀY + BUỔI + LÝ DO rồi Gửi. Cột "Phản hồi" cho biết ai đã xác nhận, ai không, ai chưa trả lời / quá hạn; nút "Nhắc NV chưa phản hồi" gửi lại cho những người đó.',
+        'Web tự đọc hộp thư 5 phút/lần (hoặc bấm "Kiểm tra hộp thư ngay"): thư "Không xác nhận" hiện ở tab Phản hồi với ngày + lý do máy lọc sẵn, ô ngày đó trên bảng có chấm xanh; cạnh tên NV có dấu ✅ đã xác nhận / ❌ không xác nhận. Gửi lại bảng công thì NV phải xác nhận lại.',
         'Bấm ngày trong phản hồi → mở ô công, xem call + nội dung thư → sửa ô (lý do tự điền "Theo phản hồi email") → chọn trạng thái "Đã sửa công" hoặc "Giữ nguyên" và ghi chú.',
       ],
     },
