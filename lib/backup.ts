@@ -55,7 +55,7 @@ let running: Promise<BackupInfo> | null = null
 export async function createBackup(reason = 'tay'): Promise<BackupInfo> {
   if (running) return running
   running = (async () => {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true })
+    fs.mkdirSync(BACKUP_DIR, { recursive: true, mode: 0o700 })
     const tmp = path.join(BACKUP_DIR, `.tmp-${process.pid}-${Date.now()}.db`)
     try {
       // Chụp DB nhất quán kể cả khi app đang ghi
@@ -73,7 +73,7 @@ export async function createBackup(reason = 'tay'): Promise<BackupInfo> {
       let i = 0
       while (fs.existsSync(path.join(BACKUP_DIR, mk(i)))) i++
       const name = mk(i)
-      fs.writeFileSync(path.join(BACKUP_DIR, name), zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }))
+      fs.writeFileSync(path.join(BACKUP_DIR, name), zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }), { mode: 0o600 }) // chỉ chủ máy đọc được
       for (const old of listBackups().slice(KEEP)) fs.rmSync(path.join(BACKUP_DIR, old.name), { force: true })
       return listBackups().find(b => b.name === name)!
     } finally {
