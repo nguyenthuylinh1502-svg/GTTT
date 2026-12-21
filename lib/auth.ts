@@ -59,7 +59,7 @@ export async function requireUser(mod?: ModuleKey, level: Level = 'view', allowT
 }
 
 /** Các chức năng hồ sơ / hợp đồng — mọi chức năng trừ Chấm công. Người chỉ có quyền Chấm công không xem được dữ liệu này. */
-export const DOC_MODULES: ModuleKey[] = ['KHACH_HANG', 'HOP_DONG', 'SALE', 'SINH_MAU', 'KHO_FILE', 'QUY_TAC']
+export const DOC_MODULES: ModuleKey[] = ['KHACH_HANG', 'HOP_DONG', 'SALE', 'SINH_MAU', 'DE_NGHI_TT', 'KHO_FILE', 'QUY_TAC']
 
 /** Cần quyền (xem / sửa) ở ÍT NHẤT MỘT trong các chức năng liệt kê — dùng cho dữ liệu dùng chung giữa nhiều trang. */
 export async function requireAnyOf(mods: ModuleKey[], level: Level = 'view'): Promise<SessionUser> {

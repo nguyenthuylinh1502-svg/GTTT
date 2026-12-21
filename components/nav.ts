@@ -14,6 +14,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/sale', icon: '💵', label: 'Dữ liệu Sale & Tiền về', mod: 'SALE' },
       { href: '/luy-ke', icon: '📈', label: 'Lũy kế', mod: 'SALE' },
       { href: '/sinh-mau', icon: '🪄', label: 'Sinh mẫu 08A / BBNT', mod: 'SINH_MAU' },
+      { href: '/de-nghi-thanh-toan', icon: '🧾', label: 'Đề nghị thanh toán', mod: 'DE_NGHI_TT' },
       { href: '/kho-file', icon: '🗂️', label: 'Kho file đã sinh', mod: 'KHO_FILE' },
       { href: '/quy-tac', icon: '📘', label: 'Quy tắc & Mẫu riêng', mod: 'QUY_TAC' },
     ],

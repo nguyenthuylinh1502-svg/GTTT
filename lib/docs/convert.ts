@@ -31,6 +31,7 @@ export function sniff(buf: Buffer, fileName = ''): RealKind {
   const head = buf.subarray(0, 512).toString('latin1').trimStart().toLowerCase()
   if (head.startsWith('{\\rtf')) return 'rtf'
   if (head.startsWith('%pdf')) return 'pdf'
+  if (head.startsWith('<?xml') && /urn:schemas-microsoft-com:office:spreadsheet|progid="excel\.sheet"/.test(buf.subarray(0, 4096).toString('latin1').toLowerCase())) return 'xls'
   if (head.startsWith('<html') || head.startsWith('<!doctype') || head.startsWith('mime-version') || head.startsWith('<?xml')) return 'html'
   return 'unknown'
 }
@@ -78,7 +79,23 @@ export async function ensureDocx(buf: Buffer, fileName: string): Promise<Buffer>
     await run(soffice, ['--headless', '--norestore', `-env:UserInstallation=file://${dir}/profile`, '--convert-to', 'docx:MS Word 2007 XML', '--outdir', dir, src], { timeout: 120000 })
     return await fs.readFile(path.join(dir, 'in.docx'))
   } catch (e: any) {
-    throw new HttpError(400, `Không đổi được "${fileName}" sang .docx (${e?.message ?? e}). Hãy mở bằng Word → Save As → "Word Document (*.docx)" rồi tải lại.`)
+    console.error('ensureDocx:', e?.message ?? e) // chi tiết (có đường dẫn tạm trên máy chủ) chỉ ghi log, không trả về trình duyệt
+    throw new HttpError(400, `Không đổi được "${fileName}" sang .docx — file hỏng hoặc không phải văn bản Word. Hãy mở bằng Word → Save As → "Word Document (*.docx)" rồi tải lại.`)
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+}
+
+/** .docx → .pdf bằng LibreOffice (chạy trên máy chủ). Máy chưa có LibreOffice thì trả về null. */
+export async function docxToPdf(buf: Buffer): Promise<Buffer | null> {
+  const soffice = await findSoffice()
+  if (!soffice) return null
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mcm-pdf-'))
+  try {
+    const src = path.join(dir, 'in.docx')
+    await fs.writeFile(src, buf)
+    await run(soffice, ['--headless', '--norestore', `-env:UserInstallation=file://${dir}/profile`, '--convert-to', 'pdf:writer_pdf_Export', '--outdir', dir, src], { timeout: 120000 })
+    return await fs.readFile(path.join(dir, 'in.pdf'))
   } finally {
     await fs.rm(dir, { recursive: true, force: true })
   }

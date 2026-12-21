@@ -83,7 +83,7 @@ export function applyEdits(pXml: string, edits: Edit[]): string {
 }
 
 /** Đặt toàn bộ chữ của 1 ô bảng = text (giữ định dạng run đầu tiên). */
-function setCellText(cXml: string, text: string): string {
+export function setCellText(cXml: string, text: string): string {
   let done = false
   const out = cXml.replace(PARA, p => {
     if (done) return p.replace(/<w:t(?:\s[^>]*)?>[^<]*<\/w:t>/g, '<w:t xml:space="preserve"></w:t>')
@@ -199,7 +199,7 @@ function findEdits(text: string, rules: Rule[], taken: Edit[]): Edit[] {
 // ─── Bảng hàng / bảng hóa đơn ───────────────────────────────────────────────
 
 /** Hàng tiêu đề lặp lại ở đầu mỗi trang (w:tblHeader), đúng thứ tự phần tử trong w:trPr. */
-function markHeader(tr: string): string {
+export function markHeader(tr: string): string {
   if (/<w:tblHeader\b/.test(tr)) return tr
   if (/<w:trPr>/.test(tr)) {
     return tr.replace(/<w:trPr>([\s\S]*?)<\/w:trPr>/, (_m, inner: string) => {

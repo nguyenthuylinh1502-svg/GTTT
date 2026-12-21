@@ -4,6 +4,7 @@ export const MODULES = {
   HOP_DONG:   'Hợp đồng & Phụ lục',
   SALE:       'Dữ liệu Sale & Tiền về',
   SINH_MAU:   'Sinh mẫu 08A / BBNT',
+  DE_NGHI_TT: 'Đề nghị thanh toán',
   KHO_FILE:   'Kho file đã sinh',
   QUY_TAC:    'Quy tắc lũy kế & Mẫu riêng',
   CHAM_CONG:  'Chấm công GP',

@@ -261,6 +261,52 @@ model GeneratedDocument {
   @@index([hospitalId, docType, period])
 }
 
+// ─── Đề nghị thanh toán (lập từ file Sale, theo mã khách) ───────────────────
+// Thông tin nhớ theo từng khách để lần sau tự điền: tên in ở "Kính gửi", số / ngày hợp đồng
+model DnttCustomer {
+  code           String    @id // Mã khách trong file Sale
+  name           String
+  contractNumber String?
+  contractDate   DateTime?
+  updatedAt      DateTime  @updatedAt
+}
+
+// Mẫu Word (đã tự gắn thẻ {…} từ file đã điền sẵn). customerCode null = mẫu mặc định
+model DnttTemplate {
+  id           Int      @id @default(autoincrement())
+  customerCode String?
+  name         String
+  fileKey      String // .docx có thẻ
+  sourceKey    String? // file gốc người dùng tải lên
+  report       String? // JSON: những chỗ đã gắn thẻ
+  isActive     Boolean  @default(true)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+
+  @@index([customerCode, isActive])
+}
+
+// Bộ file đã lập (Word + PDF + Excel) — bất biến
+model DnttDocument {
+  id           Int      @id @default(autoincrement())
+  customerCode String
+  customerName String
+  period       String // "tháng 09 và tháng 10/2026"
+  docDate      DateTime
+  total        Float
+  invoiceCount Int
+  baseName     String // DNTT_<mã khách>_T09-10.2026
+  docxKey      String
+  pdfKey       String?
+  xlsxKey      String
+  templateId   Int?
+  dataJson     String
+  createdBy    String?
+  createdAt    DateTime @default(now())
+
+  @@index([customerCode, createdAt])
+}
+
 // ─── Chấm công GP ─────────────────────────────────────────────────────────
 model CcPeriod {
   id         Int          @id @default(autoincrement())
