@@ -9,7 +9,25 @@ export const DNTT_TAGS: [string, string][] = [
   ['{tong}', 'Tổng tiền: "12.345.600"'],
   ['{bang_chu}', 'Tổng tiền bằng chữ: "Một trăm … đồng"'],
   ['{#hoa_don}…{/hoa_don}', 'Lặp dòng bảng hóa đơn; bên trong: {stt} {so_hd} {ngay_hd} {so_tien} {dien_giai}'],
+  ['{ky_hieu} / {so_hd_so}', 'Khi bảng tách 2 cột "Ký hiệu" và "Số hóa đơn": ký hiệu "C26TXX" / chỉ phần số "12345"'],
 ]
+
+/** Đưa dấu thanh kiểu cũ về kiểu mới để so khớp chữ: "hoá" → "hóa", "thuỷ" → "thủy" (giữ nguyên độ dài chuỗi). */
+const TONE_O: Record<string, string> = { á: 'ó', à: 'ò', ả: 'ỏ', ã: 'õ', ạ: 'ọ', Á: 'Ó', À: 'Ò', Ả: 'Ỏ', Ã: 'Õ', Ạ: 'Ọ' }
+const TONE_U: Record<string, string> = { ý: 'ú', ỳ: 'ù', ỷ: 'ủ', ỹ: 'ũ', ỵ: 'ụ', Ý: 'Ú', Ỳ: 'Ù', Ỷ: 'Ủ', Ỹ: 'Ũ', Ỵ: 'Ụ' }
+const ACUTE_O: Record<string, string> = { o: 'a', O: 'A' }
+export function foldTone(s: string): string {
+  return s
+    .normalize('NFC')
+    .replace(/(?<![qQ])([oO])([áàảãạÁÀẢÃẠ])(?![\p{L}])/gu, (_m, o: string, a: string) => (o === 'o' ? TONE_O[a.toLowerCase()] : TONE_O[a.toUpperCase()]) + (a === a.toLowerCase() ? ACUTE_O.o : ACUTE_O.O))
+    .replace(/(?<![qQ])([uU])([ýỳỷỹỵÝỲỶỸỴ])(?![\p{L}])/gu, (_m, u: string, y: string) => (u === 'u' ? TONE_U[y.toLowerCase()] : TONE_U[y.toUpperCase()]) + (y === y.toLowerCase() ? 'y' : 'Y'))
+}
+
+/** "C26TXX| 12345" → { ky_hieu: "C26TXX", so: "12345" }; không có "|" → ký hiệu rỗng */
+export function splitInvoiceNo(display: string): { ky_hieu: string; so: string } {
+  const i = display.indexOf('|')
+  return i < 0 ? { ky_hieu: '', so: display.trim() } : { ky_hieu: display.slice(0, i).trim(), so: display.slice(i + 1).trim() }
+}
 
 const pad = (n: number) => String(n).padStart(2, '0')
 

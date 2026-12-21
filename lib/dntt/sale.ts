@@ -3,6 +3,7 @@
 // Nhận cột theo tên tiêu đề, không theo vị trí.
 import * as XLSX from 'xlsx'
 import { isoDay, parseDateVN, parseMoneyVN } from '@/lib/format'
+import { foldTone } from './shared'
 
 export interface DnttInvoice {
   raw: string // số HĐ như trong file
@@ -17,6 +18,7 @@ export interface DnttInvoice {
 export interface DnttCustomerData {
   code: string
   name: string
+  province: string // cột "Tỉnh" (giá trị gặp nhiều nhất trong các dòng của khách); '' nếu file không có
   invoices: DnttInvoice[]
 }
 
@@ -27,7 +29,8 @@ export interface DnttParseResult {
   warnings: string[]
 }
 
-const norm = (c: unknown) => String(c ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
+// "Số hoá đơn" (dấu kiểu cũ) cũng nhận như "Số hóa đơn"
+const norm = (c: unknown) => foldTone(String(c ?? '')).replace(/\s+/g, ' ').trim().toLowerCase()
 
 // Mỗi trường: mẫu tên cột theo thứ tự ưu tiên
 const COLS: Record<string, RegExp[]> = {
@@ -41,6 +44,7 @@ const COLS: Record<string, RegExp[]> = {
   receivable: [/^phải\s*thu$/, /^tổng\s*(tiền\s*)?thanh\s*toán$/, /^tổng\s*cộng$/, /thành\s*tiền\s*(sau|có|gồm)\s*(thuế|vat)/],
   paid: [/^đã\s*thu$/, /^đã\s*thanh\s*toán$/],
   note: [/^diễn\s*giải$/],
+  province: [/^tỉnh$/, /^tỉnh\s*\/\s*thành(\s*phố)?$/, /^tỉnh\s*thành$/, /^tỉnh\s*\(/],
 }
 
 function detectHeader(rows: unknown[][]) {
@@ -93,7 +97,7 @@ export function parseDnttSale(buf: Buffer): DnttParseResult {
     const get = (r: unknown[], f: string) => (map[f] != null ? r[map[f]] : undefined)
 
     type Acc = DnttInvoice & { order: number }
-    const customers = new Map<string, { code: string; name: string; inv: Map<string, Acc> }>()
+    const customers = new Map<string, { code: string; name: string; prov: Map<string, number>; inv: Map<string, Acc> }>()
     let order = 0
     for (const r of rows.slice(index + 1)) {
       const raw = String(get(r, 'invoice') ?? '').replace(/\s+/g, ' ').trim()
@@ -106,8 +110,10 @@ export function parseDnttSale(buf: Buffer): DnttParseResult {
       }
       const name = String(get(r, 'nameHd') ?? '').trim() || String(get(r, 'name') ?? '').trim()
       let c = customers.get(code)
-      if (!c) customers.set(code, (c = { code, name, inv: new Map() }))
+      if (!c) customers.set(code, (c = { code, name, prov: new Map(), inv: new Map() }))
       if (!c.name && name) c.name = name
+      const prov = String(get(r, 'province') ?? '').replace(/\s+/g, ' ').trim()
+      if (prov) c.prov.set(prov, (c.prov.get(prov) ?? 0) + 1)
       let inv = c.inv.get(raw)
       if (!inv) {
         const note = String(get(r, 'note') ?? '').trim() || undefined
@@ -127,6 +133,7 @@ export function parseDnttSale(buf: Buffer): DnttParseResult {
       customers: [...customers.values()].map(c => ({
         code: c.code,
         name: c.name,
+        province: [...c.prov.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '',
         invoices: [...c.inv.values()]
           .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order)
           .map(({ order: _o, ...i }) => ({ ...i, phaiThu: round(i.phaiThu), daThu: round(i.daThu), conPhaiThu: round(i.conPhaiThu) })),

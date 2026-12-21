@@ -34,7 +34,7 @@ export default function Sidebar({ user }: { user: SessionUser }) {
         <div className="side-logo w-10 h-10 rounded-xl flex items-center justify-center font-extrabold tracking-tight">HĐ</div>
         <div className="leading-tight">
           <p className="font-extrabold text-[13px] uppercase tracking-normal whitespace-nowrap">Hợp đồng &amp; Nhân sự</p>
-          <p className="text-[11px] side-muted">08A · BBNT · Chấm công GP</p>
+          <p className="text-[11px] side-muted">08A · BBNT · Đề nghị TT · Chấm công</p>
         </div>
       </div>
       <nav className="flex-1 px-3 py-4 space-y-4 overflow-y-auto">

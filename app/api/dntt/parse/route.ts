@@ -27,7 +27,7 @@ export const POST = handle(async (req: Request) => {
         ...c,
         period: periodText(c.invoices.map(i => i.date)),
         hasOwnTemplate: own.has(c.code),
-        saved: s ? { name: s.name, contractNumber: s.contractNumber ?? '', contractDate: s.contractDate ? isoDay(s.contractDate) : '' } : null,
+        saved: s ? { name: s.name, province: s.province ?? '', contractNumber: s.contractNumber ?? '', contractDate: s.contractDate ? isoDay(s.contractDate) : '' } : null,
       }
     }),
   })

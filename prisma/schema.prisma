@@ -262,10 +262,11 @@ model GeneratedDocument {
 }
 
 // ─── Đề nghị thanh toán (lập từ file Sale, theo mã khách) ───────────────────
-// Thông tin nhớ theo từng khách để lần sau tự điền: tên in ở "Kính gửi", số / ngày hợp đồng
+// Danh sách viện (khách) của Đề nghị thanh toán — nhớ để lần sau tự điền: tên in ở "Kính gửi", tỉnh, số / ngày hợp đồng
 model DnttCustomer {
   code           String    @id // Mã khách trong file Sale
   name           String
+  province       String? // Tỉnh — lấy từ cột "Tỉnh" của file Sale, sửa được ở mục Mẫu theo viện
   contractNumber String?
   contractDate   DateTime?
   updatedAt      DateTime  @updatedAt
@@ -295,6 +296,8 @@ model DnttDocument {
   docDate      DateTime
   total        Float
   invoiceCount Int
+  year         Int? // Năm của kỳ (theo ngày hóa đơn cuối) — để xếp kho Tỉnh → Năm → Viện
+  province     String? // Tỉnh lúc lập (dự phòng khi viện bị xóa khỏi danh sách)
   baseName     String // DNTT_<mã khách>_T09-10.2026
   docxKey      String
   pdfKey       String?

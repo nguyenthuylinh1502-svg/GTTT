@@ -8,11 +8,13 @@ import { docxToPdf } from '@/lib/docs/convert'
 import { renderDntt } from './template'
 import { docxToXlsx } from './xlsx'
 import { dateWords, periodShort } from './sale'
+import { splitInvoiceNo } from './shared'
 
 export interface GenInvoice { display: string; date: string; amount: number; note?: string }
 export interface GenParams {
   code: string
   name: string
+  province: string // '' = chưa rõ
   contractNumber: string
   contractDate: string // yyyy-mm-dd | ''
   docDate: string // yyyy-mm-dd
@@ -42,6 +44,7 @@ export function readGenParams(b: any): GenParams {
   return {
     code,
     name,
+    province: text(b?.province, 60),
     contractNumber: text(b?.contractNumber, 120),
     contractDate: b?.contractDate || '',
     docDate: b.docDate,
@@ -71,7 +74,10 @@ export function buildData(p: GenParams) {
       ky: p.period || '…',
       tong: fmtMoney(total),
       bang_chu: moneyToWords(total),
-      hoa_don: p.invoices.map((i, k) => ({ stt: String(k + 1), so_hd: i.display, ngay_hd: dmy(i.date), so_tien: fmtMoney(i.amount), dien_giai: i.note ?? '' })),
+      hoa_don: p.invoices.map((i, k) => {
+        const n = splitInvoiceNo(i.display)
+        return { stt: String(k + 1), so_hd: i.display, ky_hieu: n.ky_hieu, so_hd_so: n.so, ngay_hd: dmy(i.date), so_tien: fmtMoney(i.amount), dien_giai: i.note ?? '' }
+      }),
     },
   }
 }
@@ -98,8 +104,10 @@ export async function generateDntt(p: GenParams, createdBy: string) {
   if (!pdf && !warnings.some(w => w.startsWith('Không xuất được PDF'))) warnings.push('Máy chủ chưa có LibreOffice nên chưa xuất được PDF (Word và Excel vẫn có).')
 
   const dates = p.invoices.map(i => i.date)
+  // Năm xếp kho = năm của kỳ (ngày hóa đơn cuối), không phải năm lập giấy
+  const year = Number(dates.reduce((a, b) => (b > a ? b : a)).slice(0, 4))
   const code = safeName(p.code)
-  const dir = `files/DNTT/${code}/${p.docDate.slice(0, 4)}`
+  const dir = `files/DNTT/${code}/${year}`
   const base0 = `DNTT_${code}_${periodShort(dates) || p.docDate}`
   let baseName = base0
   for (let i = 2; i < 1000 && (await exists(`${dir}/${baseName}.docx`)); i++) baseName = `${base0} (${i})`
@@ -107,13 +115,18 @@ export async function generateDntt(p: GenParams, createdBy: string) {
   const xlsxKey = await saveFile(`${dir}/${baseName}.xlsx`, xlsx)
   const pdfKey = pdf ? await saveFile(`${dir}/${baseName}.pdf`, pdf) : null
 
-  if (p.remember) {
-    const contractDate = p.contractDate ? new Date(p.contractDate + 'T00:00:00') : null
-    await prisma.dnttCustomer.upsert({
-      where: { code: p.code },
-      create: { code: p.code, name: p.name, contractNumber: p.contractNumber || null, contractDate },
-      update: { name: p.name, contractNumber: p.contractNumber || null, contractDate },
+  // Viện luôn được đưa vào danh sách (để xếp theo tỉnh / gắn mẫu riêng).
+  // "Nhớ" = ghi đè tên, tỉnh, hợp đồng bằng những gì vừa nhập; không nhớ = chỉ tạo mới / bổ sung tỉnh còn trống.
+  const contractDate = p.contractDate ? new Date(p.contractDate + 'T00:00:00') : null
+  const old = await prisma.dnttCustomer.findUnique({ where: { code: p.code } })
+  if (!old) {
+    await prisma.dnttCustomer.create({
+      data: { code: p.code, name: p.name, province: p.province || null, contractNumber: p.remember ? p.contractNumber || null : null, contractDate: p.remember ? contractDate : null },
     })
+  } else if (p.remember) {
+    await prisma.dnttCustomer.update({ where: { code: p.code }, data: { name: p.name, province: p.province || old.province, contractNumber: p.contractNumber || null, contractDate } })
+  } else if (!old.province && p.province) {
+    await prisma.dnttCustomer.update({ where: { code: p.code }, data: { province: p.province } })
   }
 
   const doc = await prisma.dnttDocument.create({
@@ -124,6 +137,8 @@ export async function generateDntt(p: GenParams, createdBy: string) {
       docDate: new Date(p.docDate + 'T00:00:00'),
       total,
       invoiceCount: p.invoices.length,
+      year,
+      province: p.province || old?.province || null,
       baseName,
       docxKey,
       pdfKey,
@@ -134,4 +149,35 @@ export async function generateDntt(p: GenParams, createdBy: string) {
     },
   })
   return { doc, warnings, templateName: tpl.name }
+}
+
+// ─── Danh sách viện ──────────────────────────────────────────────────────────
+export const CODE_RE = /^[\p{L}\d._-]{1,40}$/u
+
+export interface CustomerInput { code: string; name: string; province: string | null; contractNumber: string | null; contractDate: Date | null }
+
+/** Dữ liệu viện từ form (tạo mới / sửa). code lấy từ đường dẫn khi sửa. */
+export function readCustomer(b: any, codeFromUrl?: string): CustomerInput {
+  const code = codeFromUrl ?? text(b?.code, 40)
+  if (!CODE_RE.test(code)) throw new HttpError(400, 'Mã khách không hợp lệ (chỉ chữ, số, dấu . _ -; tối đa 40 ký tự) — nhập đúng mã như trong file Sale.')
+  const name = text(b?.name, 300)
+  if (!name) throw new HttpError(400, 'Chưa nhập tên viện (in ở dòng "Kính gửi")')
+  if (b?.contractDate && !isYmd(b.contractDate)) throw new HttpError(400, 'Ngày hợp đồng không hợp lệ')
+  return {
+    code,
+    name,
+    province: text(b?.province, 60) || null,
+    contractNumber: text(b?.contractNumber, 120) || null,
+    contractDate: b?.contractDate ? new Date(b.contractDate + 'T00:00:00') : null,
+  }
+}
+
+/** "ngày 02 tháng 01 năm 2026" | "02/01/2026" → "2026-01-02"; còn dấu chấm / sai → null */
+export function vnDateToYmd(s: string | undefined | null): string | null {
+  if (!s) return null
+  const m = s.match(/ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})/iu) ?? s.match(/(\d{1,2})\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})/)
+  if (!m) return null
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
 }

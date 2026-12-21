@@ -14,9 +14,16 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/sale', icon: '💵', label: 'Dữ liệu Sale & Tiền về', mod: 'SALE' },
       { href: '/luy-ke', icon: '📈', label: 'Lũy kế', mod: 'SALE' },
       { href: '/sinh-mau', icon: '🪄', label: 'Sinh mẫu 08A / BBNT', mod: 'SINH_MAU' },
-      { href: '/de-nghi-thanh-toan', icon: '🧾', label: 'Đề nghị thanh toán', mod: 'DE_NGHI_TT' },
       { href: '/kho-file', icon: '🗂️', label: 'Kho file đã sinh', mod: 'KHO_FILE' },
       { href: '/quy-tac', icon: '📘', label: 'Quy tắc & Mẫu riêng', mod: 'QUY_TAC' },
+    ],
+  },
+  {
+    key: 'de-nghi-tt', icon: '🧾', label: 'Đề nghị thanh toán',
+    items: [
+      { href: '/de-nghi-thanh-toan', icon: '🪄', label: 'Lập đề nghị', mod: 'DE_NGHI_TT' },
+      { href: '/de-nghi-thanh-toan/mau', icon: '📑', label: 'Mẫu theo viện', mod: 'DE_NGHI_TT' },
+      { href: '/de-nghi-thanh-toan/kho', icon: '🗂️', label: 'Kho đề nghị đã lập', mod: 'DE_NGHI_TT' },
     ],
   },
   {
@@ -34,8 +41,12 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ]
 
+const matches = (href: string, pathname: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/'))
+const ALL_HREFS = NAV_GROUPS.flatMap(g => g.items.map(i => i.href))
+
+/** Mục đang mở; có mục con cụ thể hơn khớp (VD /de-nghi-thanh-toan/mau) thì nhường cho mục đó */
 export function isActive(href: string, pathname: string) {
-  return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(href + '/')
+  return matches(href, pathname) && !ALL_HREFS.some(h => h.length > href.length && h.startsWith(href) && matches(h, pathname))
 }
 
 /** Mục menu + nhóm của trang hiện tại */

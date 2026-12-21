@@ -6,9 +6,12 @@
 //   "các đơn hàng tháng 07/2026 trị giá: …"         → {ky} {tong}
 //   "Bằng chữ: … đồng"                              → {bang_chu}
 //   Bảng hóa đơn                                     → 1 dòng lặp {#hoa_don}{stt}{so_hd}{ngay_hd}{so_tien}{dien_giai}{/hoa_don}, dòng Tổng → {tong}
+//     (bảng tách cột "Ký hiệu" + "Số hóa đơn" → {ky_hieu} + {so_hd_so})
+// Mẫu riêng của viện (keepCustomer): giữ nguyên tên viện như trong mẫu, không bắt buộc dòng "Kính gửi".
 import PizZip from 'pizzip'
 import Docxtemplater from 'docxtemplater'
 import { PARA, applyEdits, markHeader, paraText, setCellText, type Edit } from '@/lib/docs/autoTemplate'
+import { foldTone } from './shared'
 
 export interface DnttTagReport { tag: string; text: string }
 export interface DnttAutoResult {
@@ -32,9 +35,10 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const looseRe = (v: string, flags = 'gu') => new RegExp(escRe(v.trim()).replace(/\s+/g, '\\s+'), flags)
 
 function colTag(h: string): string {
-  const n = h.toLowerCase()
+  const n = foldTone(h).toLowerCase()
   if (/^\s*(stt|tt|số\s*tt)\s*$/u.test(n)) return 'stt'
   if (/ngày/u.test(n) && !/^\s*số/u.test(n)) return 'ngay_hd'
+  if (/ký\s*hiệu/u.test(n) && !/số/u.test(n)) return 'ky_hieu'
   if (/số\s*(hóa\s*đơn|hđ)|ký\s*hiệu|hóa\s*đơn/u.test(n)) return 'so_hd'
   if (/tiền|giá\s*trị/u.test(n)) return 'so_tien'
   if (/ghi\s*chú|diễn\s*giải|nội\s*dung/u.test(n)) return 'dien_giai'
@@ -51,9 +55,11 @@ function convertInvoiceTable(xml: string, report: DnttTagReport[]): { xml: strin
     let hi = -1, tags: string[] = []
     for (let i = 0; i < rows.length && hi < 0; i++) {
       const tg = (rows[i].match(CELL) ?? []).map(c => colTag(cellText(c)))
-      if (tg.includes('so_hd') && tg.includes('so_tien')) (hi = i), (tags = tg)
+      if ((tg.includes('so_hd') || tg.includes('ky_hieu')) && tg.includes('so_tien')) (hi = i), (tags = tg)
     }
     if (hi < 0) return t
+    // Cột "Ký hiệu" riêng + cột "Số hóa đơn" → ký hiệu / chỉ phần số; chỉ có cột "Ký hiệu …" → coi là cột số hóa đơn
+    if (tags.includes('ky_hieu')) tags = tags.includes('so_hd') ? tags.map(x => (x === 'so_hd' ? 'so_hd_so' : x)) : tags.map(x => (x === 'ky_hieu' ? 'so_hd' : x))
     let first = -1, totalRow = -1
     const drop = new Set<number>()
     for (let i = hi + 1; i < rows.length; i++) {
@@ -95,7 +101,7 @@ function convertInvoiceTable(xml: string, report: DnttTagReport[]): { xml: strin
   return { xml: out, total, ok }
 }
 
-export function dnttAutoTemplate(input: Buffer): DnttAutoResult {
+export function dnttAutoTemplate(input: Buffer, opts: { keepCustomer?: boolean } = {}): DnttAutoResult {
   const zip = new PizZip(input)
   let xml = zip.file('word/document.xml')?.asText()
   if (!xml) throw new Error('File không phải Word .docx hợp lệ')
@@ -107,7 +113,7 @@ export function dnttAutoTemplate(input: Buffer): DnttAutoResult {
 
   const tb = convertInvoiceTable(xml, report)
   xml = tb.xml
-  if (!tb.ok) throw new Error('Không thấy bảng hóa đơn trong mẫu (cần 1 bảng có cột "Số hóa đơn" và "Số tiền").')
+  if (!tb.ok) warnings.push('Không thấy bảng hóa đơn (bảng có cột "Số hóa đơn" và "Số tiền") — giấy sẽ không liệt kê từng hóa đơn, chỉ điền tổng tiền.')
 
   // Lượt 1: tên khách sau "Kính gửi"
   const paras = xml.match(PARA) ?? []
@@ -115,10 +121,12 @@ export function dnttAutoTemplate(input: Buffer): DnttAutoResult {
     const m = paraText(p).match(/^\s*Kính\s*gửi\s*:?\s*(.+?)[\s.;,]*$/iu)
     if (m && m[1].length >= 4) { found.customer = m[1].trim(); break }
   }
-  if (!found.customer) throw new Error('Không thấy dòng "Kính gửi: <tên khách>" trong mẫu.')
-  const custRe = looseRe(found.customer)
-  const custUp = found.customer.toLocaleUpperCase('vi')
-  const custUpRe = custUp !== found.customer ? looseRe(custUp) : null
+  if (!found.customer && !opts.keepCustomer) throw new Error('Không thấy dòng "Kính gửi: <tên khách>" trong mẫu.')
+  // Mẫu riêng: tên viện là cố định của mẫu → không thay
+  const custRe = found.customer && !opts.keepCustomer ? looseRe(found.customer) : null
+  const custUp = found.customer?.toLocaleUpperCase('vi')
+  const custUpRe = custRe && custUp && custUp !== found.customer ? looseRe(custUp) : null
+  if (opts.keepCustomer) report.push({ tag: '(giữ nguyên)', text: found.customer ? `Kính gửi: ${found.customer} — mẫu riêng nên giữ nguyên tên viện như trong mẫu` : 'Mẫu không có dòng "Kính gửi" — giữ nguyên như trong mẫu' })
 
   const done = new Set<string>()
   const mark = (tag: string, text: string) => { if (!done.has(tag + text)) { done.add(tag + text); report.push({ tag, text }) } }
@@ -165,7 +173,7 @@ export function dnttAutoTemplate(input: Buffer): DnttAutoResult {
       }
     }
     // Tên khách (mọi chỗ)
-    for (const [re, tag] of [[custRe, '{khach_hang}'], ...(custUpRe ? [[custUpRe, '{khach_hang_hoa}']] : [])] as [RegExp, string][]) {
+    for (const [re, tag] of [...(custRe ? [[custRe, '{khach_hang}']] : []), ...(custUpRe ? [[custUpRe, '{khach_hang_hoa}']] : [])] as [RegExp, string][]) {
       for (const m of text.matchAll(re)) {
         add(m.index!, m.index! + m[0].length, tag)
         mark(tag, m[0])
@@ -206,7 +214,8 @@ export function dnttAutoTemplate(input: Buffer): DnttAutoResult {
   if (!/\{so_hop_dong\}/.test(tags)) warnings.push('Không thấy "hợp đồng số …" — số hợp đồng sẽ giữ như trong mẫu.')
   if (!/\{ky\}/.test(tags)) warnings.push('Không thấy câu "các đơn hàng tháng …" — kỳ sẽ giữ như trong mẫu.')
   if (!/\{bang_chu\}/.test(tags)) warnings.push('Không thấy dòng "Bằng chữ:".')
-  if (!/\{tong\}/.test(tags)) warnings.push('Không thấy dòng Tổng cộng trong bảng.')
+  if (!/\{tong\}/.test(tags)) warnings.push('Không thấy tổng tiền (dòng Tổng cộng trong bảng / "trị giá: …").')
+  if (!tb.ok && !/\{tong\}/.test(tags)) throw new Error('Không nhận ra chỗ nào để điền: mẫu cần có bảng hóa đơn (cột "Số hóa đơn" + "Số tiền") hoặc dòng tổng tiền "… trị giá: 12.345.600 đồng".')
 
   zip.file('word/document.xml', xml)
   const buf = zip.generate({ type: 'nodebuffer', compression: 'DEFLATE' }) as Buffer
