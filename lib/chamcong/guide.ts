@@ -52,6 +52,7 @@ export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] 
         `Call VP / nhà riêng: máy gắn lý do giống cột "Loại call" khi chấm tay — họp nhóm, ĐT đạt (đào tạo T7), RPL (roleplay), Giao ban (VP sáng thứ 2), SS (quản lý), NV mới (${r.newHireOfficeDays} ngày đầu). Không thấy lý do thì ghi "chưa rõ lý do": vẫn tính, xem lại ở file kiểm tra (khám sức khỏe, công tác…).`,
         'Đơn nghỉ theo buổi; nghỉ phép khi thử việc → Ro. Ngày lễ: chính thức L, thử việc Ro (lễ cố định 1/1, 30/4, 1/5, 2/9, 24/11 + lễ trong call team + lễ nhập ở quy tắc).',
         'Nhân viên mới tính từ ngày đầu có call; nghỉ việc / chưa vào làm tô xám; thai sản TS đến ngày đi làm lại đều đặn.',
+        'NV không có call nào trong tháng (trừ đang thai sản / có đơn nghỉ / call team ghi có làm) → không đưa vào bảng; tên hiện ở dòng cảnh báo "Không đưa vào bảng…". Thực tập sinh (mã NV bắt đầu TTS) không chấm.',
         ...(changes.length ? changes.map(c => 'Quy tắc bổ sung — ' + describeChange(c)) : ['Chưa có quy tắc bổ sung nào (thêm ở mục Quy tắc → "Quy tắc bổ sung có ngày hiệu lực").']),
       ],
     },

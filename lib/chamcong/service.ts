@@ -61,7 +61,7 @@ export function describeFile(kind: FileKind, buf: Buffer, month: number, year: n
         const ok = c.filter(x => P.isApprovedStatus(x.status)).length
         const pend = c.filter(x => P.isPendingStatus(x.status)).length
         const miss = P.callFileInfo(buf).missing
-        return `${c.length} call tháng ${month} (${ok} được tính${pend ? `, trong đó ${pend} chưa QL đánh giá` : ''}) · ${new Set(c.map(x => x.code)).size} NV${miss.length ? ` · ⚠ thiếu cột ${miss.join('; ')}` : ''}`
+        return `${c.length} call tháng ${month} (${ok} được tính${pend ? `, trong đó ${pend} chưa QL đánh giá` : ''}) · ${new Set(c.filter(x => !P.isInternCode(x.code)).map(x => x.code)).size} NV${c.some(x => P.isInternCode(x.code)) ? ` (+ ${new Set(c.filter(x => P.isInternCode(x.code)).map(x => x.code)).size} TTS không chấm)` : ''}${miss.length ? ` · ⚠ thiếu cột ${miss.join('; ')}` : ''}`
       }
       case 'CALL_TEAM': return `${P.parseCallTeam(buf, month).length} NV`
       case 'LEAVE': return `${P.parseLeaves(buf, month, year).length} buổi nghỉ / lịch trong tháng ${month}`
@@ -206,6 +206,8 @@ async function loadInput(periodId: number, month: number, year: number, rules: R
   if (!inp.calls.length) warnings.push('Chưa có call chi tiết')
   if (!inp.team.length) warnings.push('Bảng SƠ BỘ: chưa có file call team — máy xét theo call chi tiết (giờ check sáng / chiều, số call). Tải thêm call team, nghỉ phép, KQ GP, thông tin nhân sự để chặt hơn (nghỉ phép, họp nhóm, lễ của nhóm, NV mới…)')
   if (!inp.prev && !inp.roster.length && inp.calls.length) warnings.push('Danh sách NV lấy theo người có call (chưa có bảng tháng trước / thông tin nhân sự) — tình trạng tạm coi là Chính thức, phép tồn = 0')
+  const interns = new Set([...inp.calls.map(c => c.code), ...inp.team.map(t => t.code), ...(inp.prev?.employees ?? []).map(e => e.code), ...inp.roster.map(r => r.code)].filter(P.isInternCode))
+  if (interns.size) warnings.push(`Không chấm ${interns.size} thực tập sinh (mã NV bắt đầu TTS)`)
   // Tháng đang chạy: chỉ chấm tới ngày đã có call (ngày chưa tới / sheet chưa cập nhật để trống — không chấm Ro)
   const now = vnToday()
   if (now.y === year && now.m === month) {

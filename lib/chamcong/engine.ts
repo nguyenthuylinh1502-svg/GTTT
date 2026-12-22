@@ -1,7 +1,7 @@
 // Bộ máy tính công GP: từ call chi tiết + call team + nghỉ phép + họp nhóm/đào tạo/roleplay + note nhân sự
 // → ký hiệu từng ô ngày (x, x/Ro, Ro/x, Ro, P, P/x, x/P, R, TS, ... ; thứ 7 là nửa công: x/2, Ro/2, P/2)
 // kèm màu họp nhóm và lý do cho từng ô để người chấm kiểm tra / sửa tay.
-import { groupKey, isApprovedStatus, isExpiredStatus, isPendingStatus, type CallRec, type Half, type LeaveRec, type Meeting, type NoteData, type PrevSheet, type Roleplay, type RosterRec, type TeamRec, type Training } from './parsers'
+import { groupKey, isApprovedStatus, isExpiredStatus, isInternCode, isPendingStatus, type CallRec, type Half, type LeaveRec, type Meeting, type NoteData, type PrevSheet, type Roleplay, type RosterRec, type TeamRec, type Training } from './parsers'
 import { hm, minutes, norm } from './xl'
 import { appliesTo, ruleDays, rulesForDay, type RuleChange } from './ruleChanges'
 
@@ -111,7 +111,7 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
 
   // Ai có mặt trong kỳ: bảng tháng trước/mẫu + NV mới GP trong note + roster
   const codes: string[] = []
-  const add = (c: string) => { if (c && !codes.includes(c)) codes.push(c) }
+  const add = (c: string) => { if (c && !isInternCode(c) && !codes.includes(c)) codes.push(c) } // thực tập sinh (mã TTS…) không chấm
   prev?.employees.forEach(e => add(e.code))
   roster.filter(r => r.status).forEach(r => add(r.code))
   note?.newHires.filter(h => inMonth(h.date) || (h.date && h.date < first)).forEach(h => {
@@ -161,7 +161,6 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
     const position = t?.position || p?.position || callInfo.get(code)?.position || ''
     const province = (r?.province || p?.province || '').trim()
     if (fromCalls.has(code) && listed) notes.push('⚠ Có call nhưng chưa có trong danh sách NV (bảng tháng trước / thông tin nhân sự) — kiểm tra NV mới, tình trạng')
-    if (!team.length && inp.calls.length && !callInfo.has(code) && maternityFrom == null && !endDay) notes.push('⚠ Không có call nào trong tháng (bảng sơ bộ) — kiểm tra đã nghỉ việc / chuyển bộ phận chưa')
     const hasOffice = rules.officeProvinces.some(pv => norm(pv) === norm(province))
     const isManager = isManagerPos(position) || (!!t && nameKey(groupKey(t.group)) === nameKey(t.name))
     // Phép: chính thức / TV lại (có phép ở bảng trước) mới có
@@ -280,7 +279,10 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       && !inp.leaves.some(l => l.code === emp.code && l.day < quitAt && !/^nghi viec$/.test(norm(l.type)))) {
       dropped.push({ code: emp.code, name: emp.name, reason: `nghỉ việc ${quitAt}/${month}, trước đó trong tháng không có call / call team / đơn` }); continue
     }
-    if (!teamWorked && !callDays.size && !hasLeave.has(emp.code)) emp.notes.push(team ? '⚠ Tháng này không có call, call team ghi "chưa thực hiện call" — kiểm tra, nhập tay' : '⚠ Tháng này không có call và không có trong call team — kiểm tra, nhập tay')
+    // Không có call nào trong tháng (mọi trạng thái), không có đơn, không thai sản, call team không ghi ngày làm → không đưa vào bảng (user chốt 22/12/2026)
+    if (!teamWorked && !callDays.size && !hasLeave.has(emp.code) && emp.maternityFrom == null) {
+      dropped.push({ code: emp.code, name: emp.name, reason: inp.dataUntil != null ? `chưa có call nào tới ngày ${inp.dataUntil}/${month}` : team ? 'không có call, call team ghi "chưa thực hiện call"' : 'tháng này không có call nào' }); continue
+    }
     // NV mới: note ghi ngày nhận việc nhưng ngày đó chưa có call nào → tính từ ngày đầu có call
     let startDay = emp.startDay
     if (startDay && !callDays.has(startDay)) {

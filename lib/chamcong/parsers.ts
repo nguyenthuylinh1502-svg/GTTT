@@ -83,6 +83,9 @@ export const isPendingStatus = (s: string) => /da hoan thanh/.test(norm(s))
 /** Quá hạn duyệt: "Hết hạn duyệt" (báo cáo call) · "Duyệt chậm-Hủy" (sheet) — tính hay không theo quy tắc countExpired */
 export const isExpiredStatus = (s: string) => /het han duyet|duyet cham/.test(norm(s))
 
+/** Thực tập sinh (mã NV bắt đầu "TTS") — không chấm công (user chốt 22/12/2026) */
+export const isInternCode = (code: string) => /^tts/i.test(String(code ?? '').trim())
+
 /** Call ở tổ chức "Khách hàng khai phá" (tìm khách mới) — có quy tắc riêng (excludeProspect) */
 export const isProspectOrg = (org: string) => /khai pha/.test(norm(org))
 
