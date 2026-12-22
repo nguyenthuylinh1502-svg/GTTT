@@ -320,17 +320,45 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
         setScript(r.script); setCopied(false); setEditing(false)
       } else {
         const r = await api<{ ok: boolean; code?: string; error?: string; sync?: SheetSync }>('/api/cham-cong/sheet', { body: kind === 'save' ? { month, year, url } : { month, year } })
-        if (r.code === 'NOT_SHARED') { setNeedScript(true); return }
+        if (r.code === 'NOT_SHARED') {
+          // Sheet riêng tư → tạo luôn đoạn mã Apps Script (không bắt bấm thêm)
+          setNeedScript(true)
+          const x = await api<{ script: string }>('/api/cham-cong/sheet', { body: { action: 'script', month, year, url } })
+          setScript(x.script); setCopied(false); setEditing(false)
+          await after(); return
+        }
         if (r.ok && r.sync) { setMsg({ kind: 'ok', t: syncText(r.sync) }); setEditing(false); setUrl('') }
         else setMsg({ kind: 'warn', t: `Đã lưu link nhưng chưa lấy được dữ liệu: ${r.error}` })
       }
       await after()
     } catch (e: any) { setMsg({ kind: 'error', t: e.message }) } finally { setBusy('') }
   }
-  async function copy() {
-    try { await navigator.clipboard.writeText(script) } catch { taRef.current?.select(); document.execCommand('copy') }
+  /** Chép mã vào bộ nhớ tạm + mở trang tạo dự án Apps Script (cùng 1 lần bấm để trình duyệt không chặn) */
+  function copyAndOpen() {
+    const fallback = () => { const ta = document.createElement('textarea'); ta.value = script; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove() }
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(script).catch(fallback); else fallback()
     setCopied(true)
+    window.open('https://script.google.com/home/projects/create', '_blank', 'noopener')
   }
+  // Đang chờ Google gửi lần đầu → tự kiểm tra 8 giây / lần (tối đa 20 phút), nhận được thì báo xong
+  const waiting = d?.mode === 'push' && !d.push?.lastAt
+  const [sawWaiting, setSawWaiting] = useState(false)
+  const reloadSt = st.reload
+  useEffect(() => {
+    if (!waiting) return
+    setSawWaiting(true)
+    const t0 = Date.now()
+    const iv = setInterval(() => { if (Date.now() - t0 > 20 * 60_000) clearInterval(iv); else reloadSt() }, 8000)
+    return () => clearInterval(iv)
+  }, [waiting, reloadSt])
+  const lastAt = d?.push?.lastAt
+  useEffect(() => {
+    if (!sawWaiting || !lastAt || !d?.push) return
+    setSawWaiting(false); setScript(''); setNeedScript(false)
+    setMsg(d.push.lastOk ? { kind: 'ok', t: `✅ Xong! Web đã nhận dữ liệu từ Google Sheet (${d.push.lastMsg}). Từ giờ tự cập nhật mỗi giờ — bạn chỉ việc dùng.` } : { kind: 'warn', t: `Google đã gửi về nhưng có vấn đề: ${d.push.lastMsg}` })
+    onChanged()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sawWaiting, lastAt])
   const s = d?.sync, p = d?.push
   const showForm = !approved && !script && (editing || (!!d && !d.mode))
   return (
@@ -351,7 +379,7 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
       </div>
       {d?.mode === 'push' && p && (
         <p className={'text-xs mt-1.5 ' + (!p.lastAt ? 'text-amber-700' : p.lastOk ? 'text-slate-600' : 'text-amber-700')}>
-          {!p.lastAt ? '⏳ Chưa nhận được dữ liệu lần nào — làm bước 3 (chạy hàm caiDat trong Apps Script) rồi bấm "Kiểm tra".'
+          {!p.lastAt ? '⏳ Đang chờ Google gửi dữ liệu lần đầu — làm xong 2 bước bên dưới là web tự báo ✅, không cần bấm gì thêm.'
             : <>{p.lastOk ? '✅' : '⚠️'} Lần nhận gần nhất: {when(p.lastAt)} — {p.lastMsg}</>}
         </p>
       )}
@@ -375,19 +403,24 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
       {(needScript || script) && !approved && (
         <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 space-y-2 text-[13px]">
           {!script && <>
-            <p><b>Sheet chỉ mở cho một số tài khoản Google</b> nên máy chủ không tự vào đọc được — quyền "Người xem" là của tài khoản Google của bạn, máy chủ không đăng nhập bằng tài khoản đó. Không cần nhờ chủ sheet: cài 1 đoạn mã chạy bằng <b>chính tài khoản Google của bạn</b> (có quyền xem là đủ). Mã chỉ đọc sheet rồi gửi về web này mỗi giờ; sheet vẫn riêng tư.</p>
-            <button className="btn-primary" disabled={!!busy || !url.trim()} onClick={() => go('script')}>{busy === 'script' ? 'Đang tạo…' : 'Bước 1: Tạo mã Apps Script'}</button>
+            <p><b>Sheet chỉ mở cho một số tài khoản Google</b> nên máy chủ không tự vào đọc được. Cách làm: cài 1 đoạn mã chạy bằng <b>chính tài khoản Google của bạn</b> (quyền xem là đủ) — mã chỉ đọc sheet rồi gửi về web mỗi giờ; sheet vẫn riêng tư.</p>
+            <button className="btn-primary" disabled={!!busy || !url.trim()} onClick={() => go('script')}>{busy === 'script' ? 'Đang chuẩn bị…' : 'Chuẩn bị đoạn mã'}</button>
           </>}
           {script && <>
-            <p className="font-semibold text-brand-ink">Bước 1 — Sao chép đoạn mã (đã điền sẵn link sheet và mã bí mật của web):</p>
-            <textarea ref={taRef} readOnly className="input font-mono !text-[11px] h-28" value={script} onFocus={e => e.target.select()} />
-            <button className="btn-primary" onClick={copy}>{copied ? '✅ Đã sao chép' : 'Sao chép mã'}</button>
-            <ol className="list-decimal pl-5 space-y-1">
-              <li value={2}><b>Mở <a className="text-brand-accent underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">script.google.com</a></b> (đăng nhập đúng tài khoản Google đang xem được sheet) → nếu chưa vào thẳng dự án thì bấm <b>Dự án mới</b> → xóa hết chữ có sẵn → dán mã → bấm biểu tượng 💾 <b>Lưu</b>.</li>
-              <li>Ở thanh trên, ô chọn hàm chọn <b>caiDat</b> → bấm <b>▶ Chạy</b> → <b>Xem xét các quyền</b> → chọn tài khoản → hiện "Google chưa xác minh ứng dụng này" thì bấm <b>Nâng cao</b> → <b>Đi tới Dự án không có tiêu đề (không an toàn)</b> → <b>Cho phép</b>. Cảnh báo này hiện với mọi đoạn mã tự cài, không phải lỗi.</li>
-              <li>Đợi khoảng 1 phút → bấm <b>Kiểm tra</b> ở trên. Thấy "✅ Lần nhận gần nhất" là xong — từ giờ Google tự gửi mỗi giờ.</li>
-            </ol>
-            <p className="text-xs text-slate-500">Mã bí mật chỉ dùng để gửi dữ liệu về web này; đừng chia sẻ đoạn mã cho người khác. Bấm "Tạo lại mã" thì mã cũ hết hiệu lực (phải dán đoạn mã mới vào Apps Script).</p>
+            <p><b>Sheet chỉ mở cho một số tài khoản Google</b> nên máy chủ không tự vào đọc được — web đã chuẩn bị sẵn đoạn mã chạy bằng <b>chính tài khoản Google của bạn</b> (quyền xem là đủ). Chỉ còn 2 bước, làm 1 lần duy nhất:</p>
+            <div className="rounded-lg bg-white border border-amber-200 px-3 py-2 space-y-2">
+              <p><b>①</b> Bấm nút này — web tự chép mã và mở trang Google Apps Script (đúng tài khoản Google đang xem được sheet):</p>
+              <button className="btn-primary" onClick={copyAndOpen}>{copied ? '✅ Đã chép mã — bấm lại nếu cần mở lại trang' : 'Chép mã & mở Google Apps Script'}</button>
+            </div>
+            <div className="rounded-lg bg-white border border-amber-200 px-3 py-2 space-y-1">
+              <p><b>②</b> Trên trang vừa mở: bấm <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">A</kbd> rồi <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">V</kbd> (dán đè) → <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">S</kbd> (lưu) → bấm <b>▶ Chạy</b>.</p>
+              <p className="pl-5">Google hỏi quyền (chỉ lần đầu): <b>Xem xét các quyền</b> → chọn tài khoản → <b>Nâng cao</b> → <b>Đi tới Dự án không có tiêu đề (không an toàn)</b> → <b>Cho phép</b>. Chữ "không an toàn" hiện với mọi đoạn mã tự cài — đây là mã của chính bạn, chỉ đọc sheet.</p>
+            </div>
+            <p>Xong 2 bước, quay lại trang này — web tự báo <b>✅ Xong</b> khi nhận được dữ liệu (khoảng 1 phút). Từ đó bạn chỉ việc dùng.</p>
+            <details className="text-xs text-slate-500"><summary className="cursor-pointer">Xem đoạn mã / chép tay</summary>
+              <textarea ref={taRef} readOnly className="input font-mono !text-[11px] h-28 mt-1" value={script} onFocus={e => e.target.select()} />
+              <p className="mt-1">Mã bí mật trong đoạn mã chỉ dùng để gửi dữ liệu về web này; đừng chia sẻ cho người khác. "Tạo lại mã" thì mã cũ hết hiệu lực.</p>
+            </details>
           </>}
         </div>
       )}

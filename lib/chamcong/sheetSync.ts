@@ -172,7 +172,7 @@ export async function checkPushToken(token: string): Promise<boolean> {
 function appsScript(sheetUrl: string, webUrl: string, token: string): string {
   return `// Gửi dữ liệu call từ Google Sheet về web chấm công.
 // Chạy bằng tài khoản Google của bạn — chỉ cần quyền XEM sheet. Mã chỉ ĐỌC sheet, không sửa gì.
-// Cài 1 lần: ở thanh trên chọn hàm "caiDat" → bấm ▶ Chạy → cho phép quyền. Sau đó tự gửi mỗi giờ (${AUTO_FROM_H}h–${AUTO_TO_H}h).
+// Cài 1 lần: bấm ▶ Chạy (hàm caiDat đã được chọn sẵn) → cho phép quyền. Sau đó tự gửi mỗi giờ (${AUTO_FROM_H}h–${AUTO_TO_H}h).
 // Muốn gửi ngay: chọn hàm "guiNgay" → ▶ Chạy.
 const SHEET_URL = ${JSON.stringify(sheetUrl)};
 const WEB = ${JSON.stringify(webUrl)};
