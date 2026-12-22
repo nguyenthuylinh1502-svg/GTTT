@@ -5,7 +5,7 @@ import { HttpError } from '@/lib/auth'
 import * as P from './parsers'
 import { calculateWithInfo, daysInMonth, DEFAULT_RULES, summarize, type CallCheck, type DayCell, type EmpInfo, type EngineInput, type Rules } from './engine'
 import type { RuleChange } from './ruleChanges'
-import { hm, norm } from './xl'
+import { hm } from './xl'
 
 export type FileKind = P.FileKind
 
@@ -58,9 +58,10 @@ export function describeFile(kind: FileKind, buf: Buffer, month: number, year: n
     switch (kind) {
       case 'CALL_DETAIL': {
         const c = P.parseCallDetail(buf, month, year)
-        const ok = c.filter(x => /da duyet/.test(norm(x.status))).length
+        const ok = c.filter(x => P.isApprovedStatus(x.status)).length
+        const pend = c.filter(x => P.isPendingStatus(x.status)).length
         const miss = P.callFileInfo(buf).missing
-        return `${c.length} call tháng ${month} (${ok} đã duyệt) · ${new Set(c.map(x => x.code)).size} NV${miss.length ? ` · ⚠ thiếu cột ${miss.join('; ')}` : ''}`
+        return `${c.length} call tháng ${month} (${ok} được tính${pend ? `, trong đó ${pend} chưa QL đánh giá` : ''}) · ${new Set(c.map(x => x.code)).size} NV${miss.length ? ` · ⚠ thiếu cột ${miss.join('; ')}` : ''}`
       }
       case 'CALL_TEAM': return `${P.parseCallTeam(buf, month).length} NV`
       case 'LEAVE': return `${P.parseLeaves(buf, month, year).length} buổi nghỉ / lịch trong tháng ${month}`
@@ -187,15 +188,39 @@ async function loadInput(periodId: number, month: number, year: number, rules: R
   // Tháng trước đã duyệt trên web → lấy phép tồn sau + danh sách NV từ đó
   const approvedPrev = await prisma.ccPeriod.findUnique({ where: { year_month: { year: py, month: pm } }, include: { overrides: true } })
   const webPrev = approvedPrev?.status === 'approved' && approvedPrev.result ? gridToPrevSheet(buildGrid(approvedPrev as any), pm, py) : null
-  const pick = choosePrev(sheets.map(x => x.s), month, year, webPrev)
+  let pick = choosePrev(sheets.map(x => x.s), month, year, webPrev)
+  if (!pick.prev) {
+    // Chưa có bảng tháng trước (tải lên / đã duyệt): tạm lấy bảng gần nhất trên web (kể cả chưa duyệt) để có danh sách NV + phép tồn — bảng sơ bộ
+    const last = await prisma.ccPeriod.findFirst({ where: { result: { not: null }, OR: [{ year: { lt: year } }, { year, month: { lt: month } }] }, orderBy: [{ year: 'desc' }, { month: 'desc' }], include: { overrides: true } })
+    const ps = last ? gridToPrevSheet(buildGrid(last as any), last.month, last.year) : null
+    if (last && ps?.employees.length) {
+      const adj = last.month === pm && last.year === py
+      pick = { prev: ps, layout: null, source: `Bảng T${last.month}/${last.year} trên web (${last.status === 'approved' ? 'đã duyệt' : 'chưa duyệt'}) — tạm lấy danh sách NV, tình trạng, phép tồn`, warnings: [`Chưa có bảng chốt tháng trước — tạm lấy danh sách NV + phép tồn từ bảng T${last.month}/${last.year} trên web${last.status === 'approved' ? '' : ' (chưa duyệt)'}${adj ? '' : ' (không phải tháng liền trước — phép tồn cần xem lại)'}`] }
+    }
+  }
   inp.prev = pick.prev
   const prevSource = pick.source
   warnings.push(...pick.warnings)
   const template = (sheets.find(x => x.s === pick.layout) ?? sheets[0])?.buf ?? null
 
   if (!inp.calls.length) warnings.push('Chưa có call chi tiết')
-  if (!inp.team.length) warnings.push('Chưa có call team — sẽ xét hoàn toàn theo call chi tiết')
+  if (!inp.team.length) warnings.push('Bảng SƠ BỘ: chưa có file call team — máy xét theo call chi tiết (giờ check sáng / chiều, số call). Tải thêm call team, nghỉ phép, KQ GP, thông tin nhân sự để chặt hơn (nghỉ phép, họp nhóm, lễ của nhóm, NV mới…)')
+  if (!inp.prev && !inp.roster.length && inp.calls.length) warnings.push('Danh sách NV lấy theo người có call (chưa có bảng tháng trước / thông tin nhân sự) — tình trạng tạm coi là Chính thức, phép tồn = 0')
+  // Tháng đang chạy: chỉ chấm tới ngày đã có call (ngày chưa tới / sheet chưa cập nhật để trống — không chấm Ro)
+  const now = vnToday()
+  if (now.y === year && now.m === month) {
+    const lastCall = inp.calls.reduce((m, c) => Math.max(m, c.day), 0)
+    inp.dataUntil = inp.calls.length ? Math.min(now.d, lastCall) : now.d
+    inp.today = now.d
+    if (inp.dataUntil < daysInMonth(month, year)) warnings.push(`Tháng đang chạy: chấm tới ngày ${inp.dataUntil}/${month}${inp.dataUntil < now.d ? ' (ngày có call mới nhất)' : ''} — các ngày sau để trống, tự điền khi có dữ liệu`)
+  }
   return { input: inp, template, warnings, prevSource }
+}
+
+/** Hôm nay theo giờ Việt Nam */
+function vnToday() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date()).map(x => [x.type, x.value]))
+  return { y: Number(p.year), m: Number(p.month), d: Number(p.day) }
 }
 
 // ─── Tính & lưu kết quả ─────────────────────────────────────────────────────
@@ -300,6 +325,7 @@ export interface GridRow {
   sum: ReturnType<typeof summarize>
   phepThang: number; phepTonTruoc: number; phepTong: number; phepTonSau: number
   note: string; edited: string[]; hidden: boolean
+  province?: string
 }
 
 type PeriodWithOv = { result: string | null; overrides: { code: string; field: string; value: string; reason: string | null }[]; month: number; year: number }
@@ -348,7 +374,7 @@ export function gridToPrevSheet(grid: GridRow[], month: number, year: number): P
     month, year,
     employees: grid.filter(g => !g.hidden).map((g, i) => ({
       code: g.code, name: g.name, order: i, status: g.status, phepThang: g.phepThang, phepTonTruoc: g.phepTonTruoc, phepTonSau: g.phepTonSau,
-      days: g.days.map(d => d?.v ?? ''),
+      days: g.days.map(d => d?.v ?? ''), group: g.group || undefined, position: g.position || undefined, province: g.province || undefined,
     })),
   }
 }

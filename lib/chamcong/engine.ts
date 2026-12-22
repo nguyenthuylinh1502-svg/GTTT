@@ -1,7 +1,7 @@
 // Bộ máy tính công GP: từ call chi tiết + call team + nghỉ phép + họp nhóm/đào tạo/roleplay + note nhân sự
 // → ký hiệu từng ô ngày (x, x/Ro, Ro/x, Ro, P, P/x, x/P, R, TS, ... ; thứ 7 là nửa công: x/2, Ro/2, P/2)
 // kèm màu họp nhóm và lý do cho từng ô để người chấm kiểm tra / sửa tay.
-import { groupKey, type CallRec, type Half, type LeaveRec, type Meeting, type NoteData, type PrevSheet, type Roleplay, type RosterRec, type TeamRec, type Training } from './parsers'
+import { groupKey, isApprovedStatus, isExpiredStatus, isPendingStatus, type CallRec, type Half, type LeaveRec, type Meeting, type NoteData, type PrevSheet, type Roleplay, type RosterRec, type TeamRec, type Training } from './parsers'
 import { hm, minutes, norm } from './xl'
 import { appliesTo, ruleDays, rulesForDay, type RuleChange } from './ruleChanges'
 
@@ -87,6 +87,8 @@ export interface EngineInput {
   joinDates?: Record<string, Date>
   rules?: Partial<Rules>
   ruleChanges?: RuleChange[] // quy tắc bổ sung có ngày hiệu lực (áp dụng theo từng ngày)
+  dataUntil?: number // tháng đang chạy: chỉ chấm tới ngày này (ngày có call mới nhất), ngày sau để trống
+  today?: number // tháng đang chạy: hôm nay (dữ liệu trong ngày còn đang cập nhật)
 }
 
 const toMin = (s: string) => { const [h, m] = s.split(':').map(Number); return h * 60 + m }
@@ -117,6 +119,23 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
     if (t && /gp/i.test(t.group + ' ' + t.position)) add(h.code)
   })
 
+  // Chưa có file call team (bảng SƠ BỘ — VD mới có call chi tiết từ Google Sheet): thêm cả NV có call trong tháng mà chưa có trong danh sách
+  const callInfo = new Map<string, { name: string; position: string; groups: Map<string, number> }>()
+  for (const c of inp.calls) {
+    let o = callInfo.get(c.code)
+    if (!o) callInfo.set(c.code, o = { name: c.name, position: c.position ?? '', groups: new Map() })
+    else { if (!o.name && c.name) o.name = c.name; if (!o.position && c.position) o.position = c.position }
+    if (c.group) o.groups.set(c.group, (o.groups.get(c.group) ?? 0) + 1)
+  }
+  // Nhóm hay gặp nhất của NV trong call (sheet có cột Nhóm GP)
+  const callGroup = (code: string) => [...(callInfo.get(code)?.groups.entries() ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? ''
+  const listed = codes.length
+  const fromCalls = new Set<string>()
+  if (!team.length) {
+    const extra = [...callInfo.entries()].filter(([c]) => !codes.includes(c)).sort((a, b) => a[1].name.localeCompare(b[1].name, 'vi'))
+    for (const [c] of extra) { add(c); fromCalls.add(c) }
+  }
+
   const quitBy = new Map((note?.quits ?? []).map(q => [q.code, q.date]))
   const out: EmpInfo[] = []
   for (const code of codes) {
@@ -139,8 +158,10 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
     const prevTS = !samePeriod && !!p && /^TS/.test([...p.days].reverse().find(v => v) ?? '')
     const maternityFrom = ts ? (ts.date && inMonth(ts.date) ? ts.date.getDate() : ts.date && ts.date < first ? 0 : null) : prevTS ? 0 : null
     if (maternityFrom != null) notes.push(maternityFrom ? `Thai sản từ ${maternityFrom}/${month}` : 'Đang thai sản' + (ts?.note ? ` (${ts.note})` : ''))
-    const position = t?.position ?? ''
-    const province = (r?.province ?? '').trim()
+    const position = t?.position || p?.position || callInfo.get(code)?.position || ''
+    const province = (r?.province || p?.province || '').trim()
+    if (fromCalls.has(code) && listed) notes.push('⚠ Có call nhưng chưa có trong danh sách NV (bảng tháng trước / thông tin nhân sự) — kiểm tra NV mới, tình trạng')
+    if (!team.length && inp.calls.length && !callInfo.has(code) && maternityFrom == null && !endDay) notes.push('⚠ Không có call nào trong tháng (bảng sơ bộ) — kiểm tra đã nghỉ việc / chuyển bộ phận chưa')
     const hasOffice = rules.officeProvinces.some(pv => norm(pv) === norm(province))
     const isManager = isManagerPos(position) || (!!t && nameKey(groupKey(t.group)) === nameKey(t.name))
     // Phép: chính thức / TV lại (có phép ở bảng trước) mới có
@@ -153,7 +174,7 @@ export function buildEmployees(inp: EngineInput, rules: Rules): EmpInfo[] {
     if (tvLai) notes.push(tvLaiOver ? 'TV lại > 1 năm: có phép như chính thức' : 'TV lại < 1 năm: không tính phép, lễ')
     const phepTonTruoc = samePeriod ? p?.phepTonTruoc ?? 0 : p?.phepTonSau ?? 0
     out.push({
-      code, name: p?.name || r?.name || t?.name || code, order: p?.order ?? 1000 + out.length, group: t?.group ?? '', position, status,
+      code, name: p?.name || r?.name || t?.name || callInfo.get(code)?.name || code, order: p?.order ?? 1000 + out.length, group: t?.group ?? p?.group ?? callGroup(code), position, status,
       province, hasOffice, isManager, leaveEligible, startDay, endDay, maternityFrom, newHire,
       phepThang: leaveEligible ? 1 : 0, phepTonTruoc: leaveEligible ? phepTonTruoc : 0, notes,
     })
@@ -191,9 +212,9 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
   const emps = buildEmployees(inp, rules)
   const amLatest = toMin(rules.amLatest), pmFrom = toMin(rules.pmFrom), pmTo = toMin(rules.pmTo)
 
-  // Call "Đã duyệt" luôn tính; "Hết hạn duyệt" tính hay không theo quy tắc của từng ngày (countExpired)
-  const approvedSt = (s: string) => /da duyet/.test(norm(s))
-  const expiredSt = (s: string) => /het han duyet/.test(norm(s))
+  // Call "Đã duyệt" / "Đã đánh giá" / "Đã hoàn thành" luôn tính; "Hết hạn duyệt" / "Duyệt chậm-Hủy" tính hay không theo quy tắc của từng ngày (countExpired)
+  const approvedSt = isApprovedStatus
+  const expiredSt = isExpiredStatus
   const okStatus = (s: string, r: Rules) => approvedSt(s) || (r.countExpired && expiredSt(s))
   const callsBy = new Map<string, CallRec[]>() // đã duyệt + hết hạn duyệt (lọc lại theo quy tắc của ngày)
   for (const c of inp.calls) {
@@ -274,7 +295,7 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       return !rest.length || rest.filter(okDay).length >= rest.length / 2
     }) ?? null : null
     if (backDay) emp.notes.push(`Đi làm lại sau thai sản từ ${backDay}/${month}`)
-    const gk = team ? groupKey(team.group) : ''
+    const gk = team ? groupKey(team.group) : !inp.team.length && emp.group ? groupKey(emp.group) : '' // bảng sơ bộ (chưa có call team): nhóm lấy từ bảng trước / cột Nhóm GP của sheet
     const days: (DayCell | null)[] = []
     for (let d = 1; d <= N; d++) {
       // Quy tắc của ngày này: quy tắc tháng + quy tắc bổ sung đã có hiệu lực
@@ -332,6 +353,9 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
         })
       }
 
+      // 0. Tháng đang chạy: ngày chưa có dữ liệu để trống (tự điền khi sheet / file có call ngày đó)
+      if (inp.dataUntil != null && d > inp.dataUntil) { record('Chưa tới ngày chấm'); days.push({ v: '', why: [`Chưa có dữ liệu — bảng đang chấm tới ngày ${inp.dataUntil}/${month}`], calls: 0 }); continue }
+      if (inp.today && d === inp.today && d === inp.dataUntil) why.push('⏳ Hôm nay — call còn đang cập nhật, ký hiệu có thể còn đổi')
       // 1. Chưa vào làm / đã nghỉ việc (ngày vẫn có call đã duyệt thì vẫn tính)
       const notYet = !!startDay && d < startDay
       const gone = ((!!emp.endDay && d >= emp.endDay) || d >= quitLeave) && !okDay(d)
@@ -387,10 +411,13 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       const am = { n: amCalls.length, first: amCalls[0] ? hm(amCalls[0].at) : undefined }
       const pm = { n: pmCalls.length, first: pmCalls[0] ? hm(pmCalls[0].at) : undefined }
 
-      const expiredAll = inp.calls.filter(c => c.code === emp.code && c.day === d && /het han duyet/.test(norm(c.status))).length
+      const expCalls = inp.calls.filter(c => c.code === emp.code && c.day === d && isExpiredStatus(c.status)), expiredAll = expCalls.length
+      const expLabel = expCalls.length && expCalls.every(c => /duyet cham/.test(norm(c.status))) ? 'Duyệt chậm-Hủy' : 'Hết hạn duyệt'
       const expired = rules.countExpired ? expiredAll : 0
       if (rejected - (rules.countExpired ? 0 : expiredAll) > 0) why.push(`${rejected - (rules.countExpired ? 0 : expiredAll)} call bị hủy (không tính)`)
-      if (expiredAll) why.push(rules.countExpired ? `${expiredAll} call hết hạn duyệt (vẫn tính)` : `⚠ ${expiredAll} call "Hết hạn duyệt" chưa tính — nếu quản lý đã duyệt ngoài thì sửa tay ô này`)
+      if (expiredAll) why.push(rules.countExpired ? `${expiredAll} call ${expLabel.toLowerCase()} (vẫn tính)` : `⚠ ${expiredAll} call "${expLabel}" chưa tính — nếu quản lý đã duyệt ngoài thì sửa tay ô này`)
+      const nPending = valid.filter(c => isPendingStatus(c.status)).length
+      if (nPending) why.push(`${nPending} call "Đã hoàn thành" — QL chưa đánh giá, đang tạm tính`)
       const nProspect = calls.filter(prospectOut).length
       if (nProspect) why.push(`${nProspect} call "Khách hàng khai phá" — không tính`)
       if (ignored - nProspect > 0) why.push(`${ignored - nProspect} call không tính (${rules.vpnrNeedReason ? 'di chuyển / thể thao / bếp ăn / VP, nhà riêng không lý do' : 'di chuyển / thể thao / bếp ăn'})`)
@@ -418,7 +445,7 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
         pmOk = !sat && pmCalls.some(presence)
         if (team?.noCall) why.push('Call team: chưa thực hiện call')
       }
-      if (!team) why.push('Không có trong file call team — xét theo call chi tiết')
+      if (!team && inp.team.length) why.push('Không có trong file call team — xét theo call chi tiết') // chưa có file call team nào thì chỉ báo 1 lần ở đầu bảng
       if (expired && team && !team.noCall) {
         if (!amOk && amCalls.length && amOnTime && nCalls >= need) { amOk = true; why.push('Call team ghi nghỉ sáng do call chưa duyệt kịp → vẫn tính') }
         if (!sat && !pmOk && pmInWin && nCalls >= need) { pmOk = true; why.push('Call team ghi nghỉ chiều do call chưa duyệt kịp → vẫn tính') }

@@ -305,7 +305,7 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
   const when = (x?: string) => (x ? new Date(x).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '')
   const fromLabel = (k: string) => `T${Number(k.slice(5))}/${k.slice(0, 4)}`
   const syncText = (s: SheetSync) => s.changed
-    ? `Đã lấy dữ liệu: ${s.info ?? ''}.${s.recalculated ? ' Bảng công đã tự tính lại (ô sửa tay giữ nguyên).' : ' Bấm "Tính công" để ra bảng.'}`
+    ? `Đã lấy dữ liệu: ${s.info ?? ''}.${s.recalculated ? ' Bảng công đã tự tính (ô sửa tay giữ nguyên).' : ' Bấm "Tính công" để ra bảng.'}`
     : 'Sheet không có gì mới so với lần lấy trước.'
   const after = async () => { await st.reload(); onChanged() }
   async function go(kind: 'save' | 'sync' | 'stop' | 'script') {
@@ -389,7 +389,7 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
           {!s.ok && s.info ? <span className="block text-slate-500">Đang dùng dữ liệu lấy được trước đó: {s.info}</span> : null}
         </p>
       )}
-      {d?.mode === 'push' && <p className="text-xs text-slate-400 mt-1">Google tự gửi về mỗi giờ ({d.autoFromH}h–{d.autoToH}h) cho tháng này (và tháng trước nếu chưa duyệt). Có dữ liệu mới thì bảng đã tính tự tính lại; ô sửa tay giữ nguyên. Muốn gửi ngay: mở script.google.com → dự án → chọn hàm <b>guiNgay</b> → ▶ Chạy.</p>}
+      {d?.mode === 'push' && <p className="text-xs text-slate-400 mt-1">Google tự gửi về mỗi giờ ({d.autoFromH}h–{d.autoToH}h) cho tháng này (và tháng trước nếu chưa duyệt). Có dữ liệu mới thì bảng công tự tính — mới có call thì ra bảng sơ bộ, tải thêm file khác để chặt hơn; ô sửa tay giữ nguyên. Muốn gửi ngay: mở script.google.com → dự án → chọn hàm <b>guiNgay</b> → ▶ Chạy.</p>}
       {d?.mode === 'link' && <p className="text-xs text-slate-400 mt-1">Máy tự lấy lại mỗi {d.autoEveryH} giờ ({d.autoFromH}h–{d.autoToH}h) cho tháng này và tháng trước (nếu chưa duyệt). Có dữ liệu mới thì bảng đã tính sẽ tự tính lại; ô sửa tay giữ nguyên.</p>}
       {showForm && (
         <div className="mt-2 space-y-1.5">
@@ -409,11 +409,11 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
           {script && <>
             <p><b>Sheet chỉ mở cho một số tài khoản Google</b> nên máy chủ không tự vào đọc được — web đã chuẩn bị sẵn đoạn mã chạy bằng <b>chính tài khoản Google của bạn</b> (quyền xem là đủ). Chỉ còn 2 bước, làm 1 lần duy nhất:</p>
             <div className="rounded-lg bg-white border border-amber-200 px-3 py-2 space-y-2">
-              <p><b>①</b> Bấm nút này — web tự chép mã và mở trang Google Apps Script (đúng tài khoản Google đang xem được sheet):</p>
+              <p><b>①</b> Bấm nút này. Web <b>tự chép sẵn đoạn mã</b> vào máy (bạn không phải bôi đen hay copy gì) và mở trang Google Apps Script ở tab mới:</p>
               <button className="btn-primary" onClick={copyAndOpen}>{copied ? '✅ Đã chép mã — bấm lại nếu cần mở lại trang' : 'Chép mã & mở Google Apps Script'}</button>
             </div>
             <div className="rounded-lg bg-white border border-amber-200 px-3 py-2 space-y-1">
-              <p><b>②</b> Trên trang vừa mở: bấm <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">A</kbd> rồi <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">V</kbd> (dán đè) → <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">S</kbd> (lưu) → bấm <b>▶ Chạy</b>.</p>
+              <p><b>②</b> Trang Google mở ra có sẵn vài dòng chữ <code className="px-1 bg-slate-100 rounded">function myFunction() {'{ }'}</code>. Bấm chuột vào vùng chữ đó → <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">A</kbd> (chọn hết chữ cũ) → <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">V</kbd> (dán đoạn mã web vừa chép, đè lên chữ cũ) → <kbd className="px-1 border rounded">Ctrl</kbd>+<kbd className="px-1 border rounded">S</kbd> (lưu) → bấm nút <b>▶ Chạy</b> ở thanh phía trên.</p>
               <p className="pl-5">Google hỏi quyền (chỉ lần đầu): <b>Xem xét các quyền</b> → chọn tài khoản → <b>Nâng cao</b> → <b>Đi tới Dự án không có tiêu đề (không an toàn)</b> → <b>Cho phép</b>. Chữ "không an toàn" hiện với mọi đoạn mã tự cài — đây là mã của chính bạn, chỉ đọc sheet.</p>
             </div>
             <p>Xong 2 bước, quay lại trang này — web tự báo <b>✅ Xong</b> khi nhận được dữ liệu (khoảng 1 phút). Từ đó bạn chỉ việc dùng.</p>
@@ -571,7 +571,7 @@ function GridCard({ data, month, year, N, approved, reload, loading, fbDays, ack
           <span className="chip !py-1" style={{ background: '#FFF2CC' }}>Họp cả ngày</span>
           <span className="chip !py-1 !text-white" style={{ background: '#808080' }}>Chưa vào làm / đã nghỉ</span>
           <span className="chip !py-1"><span className="w-0 h-0 border-t-[8px] border-l-[8px] border-t-red-500 border-l-transparent" /> Ô đã sửa tay</span>
-          <span className="chip !py-1"><span className="w-0 h-0 border-t-[8px] border-r-[8px] border-t-amber-500 border-r-transparent" /> Có call &quot;hết hạn duyệt&quot; chưa tính</span>
+          <span className="chip !py-1"><span className="w-0 h-0 border-t-[8px] border-r-[8px] border-t-amber-500 border-r-transparent" /> Có call &quot;hết hạn duyệt / duyệt chậm&quot; chưa tính</span>
           <span className="chip !py-1"><span className="w-2 h-2 rounded-full bg-sky-500" /> NV phản hồi email về ngày này (chưa xử lý)</span>
         </div>
         <p className="text-xs text-slate-500 mt-2">Rê chuột vào ô Ro / x/Ro / Ro/x để xem lý do (khi xuất Excel lý do nằm trong comment của ô và sheet &quot;Lý do&quot;). Bấm ô để xem call trong ngày và sửa. Mọi thay đổi lưu ngay; tính lại vẫn giữ ô đã sửa.</p>
@@ -712,7 +712,7 @@ const RULE_FIELDS: { k: string; label: string; type: 'num' | 'time' | 'bool' | '
   { k: 'pmFrom', label: 'Chiều: check từ', type: 'time' },
   { k: 'pmTo', label: 'Chiều: check đến', type: 'time' },
   { k: 'roleplayCalls', label: '1 roleplay = số call', type: 'num' },
-  { k: 'countExpired', label: 'Tự tính call "Hết hạn duyệt"', type: 'bool', hint: 'Mặc định KHÔNG — chỉ tính call Đã duyệt; ca QL duyệt ngoài thì sửa tay từng ô' },
+  { k: 'countExpired', label: 'Tự tính call "Hết hạn duyệt" / "Duyệt chậm-Hủy"', type: 'bool', hint: 'Mặc định KHÔNG — chỉ tính call Đã duyệt / Đã đánh giá; ca QL duyệt ngoài thì sửa tay từng ô' },
   { k: 'holidays', label: 'Ngày lễ thêm trong tháng (Tết, Giỗ Tổ, nghỉ bù…)', type: 'list', hint: 'Ghi số ngày, cách nhau dấu phẩy. VD Tết: 16, 17, 18, 19, 20. Lễ cố định 1/1, 30/4, 1/5, 2/9, 24/11 và ngày lễ trong file call team máy tự có, không cần ghi.' },
 ]
 

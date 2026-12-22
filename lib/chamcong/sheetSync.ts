@@ -287,7 +287,7 @@ async function ingest(month: number, year: number, buf: Buffer, by: string, auto
       throw new HttpError(400, `Sheet chưa có call tháng ${month}/${year}${have.length ? ` (sheet đang có: ${have.join('; ')} — chọn đúng kỳ ở ô "Kỳ chấm công")` : ''}. Giữ nguyên dữ liệu đã lấy trước đó`)
     }
     // Dấu vân tay = nội dung call của tháng (file xuất mỗi lần một khác dù dữ liệu y nguyên)
-    const hash = createHash('sha256').update(JSON.stringify(calls.map(c => [c.code, +c.at, c.org, c.orgCode, c.status, c.note, c.task, c.prospect ? 1 : 0]))).digest('hex')
+    const hash = createHash('sha256').update(JSON.stringify(calls.map(c => [c.code, +c.at, c.org, c.orgCode, c.status, c.note, c.task, c.prospect ? 1 : 0, c.kind, c.group ?? '', c.position ?? '']))).digest('hex')
     const stillThere = prev.fileId ? await prisma.ccFile.findFirst({ where: { id: prev.fileId, periodId: p.id } }) : null
     if (hash === prev.hash && stillThere) {
       const s: SyncState = { ...prev, at: new Date().toISOString(), ok: true, changed: false, error: undefined, by, recalculated: false }
@@ -302,10 +302,9 @@ async function ingest(month: number, year: number, buf: Buffer, by: string, auto
       await prisma.ccFile.delete({ where: { id: stillThere.id } }).catch(() => {})
       await deleteFile(stillThere.fileKey).catch(() => {})
     }
+    // Có dữ liệu mới → tự tính công luôn (mới có call thì ra bảng sơ bộ; ô sửa tay giữ nguyên)
     let recalculated = false
-    if (p.result) {
-      try { await computePeriod(month, year); recalculated = true } catch (e: any) { console.error('[cham-cong] tính lại sau khi lấy Google Sheet', key, e?.message ?? e) }
-    }
+    try { await computePeriod(month, year); recalculated = true } catch (e: any) { console.error('[cham-cong] tính công sau khi lấy Google Sheet', key, e?.message ?? e) }
     const s: SyncState = { at: new Date().toISOString(), ok: true, changed: true, info, hash, fileId: f.id, calls: calls.length, by, recalculated }
     await save(s)
     return s

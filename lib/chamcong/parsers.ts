@@ -14,7 +14,7 @@ export const KIND_LABEL: Record<FileKind, string> = {
 }
 
 export type CallKind = 'KH' | 'VP' | 'NR' | 'BO'
-export interface CallRec { code: string; name: string; at: Date; day: number; org: string; orgCode: string; task: string; note: string; status: string; kind: CallKind; why?: string; prospect?: boolean /* tổ chức "Khách hàng khai phá" */ }
+export interface CallRec { code: string; name: string; at: Date; day: number; org: string; orgCode: string; task: string; note: string; status: string; kind: CallKind; why?: string; prospect?: boolean /* tổ chức "Khách hàng khai phá" */; position?: string /* chức danh NV (sheet có cột Chức danh) */; group?: string /* nhóm (sheet có cột Nhóm GP) */ }
 export interface TeamRec { code: string; name: string; position: string; group: string; am: number[]; pm: number[]; off: number[]; holidays: number[]; noCall: boolean }
 export type Half = 'AM' | 'PM' | 'FULL'
 export interface LeaveRec { id: string; code: string; name: string; group: string; type: string; day: number; half: Half; status: string; reason: string }
@@ -29,7 +29,7 @@ export interface Meeting { group: string; key: string; day: number; half: Half }
 export interface Training { code: string; name: string; day: number; result: string }
 export interface Roleplay { code: string; name: string; day: number; status: string }
 export interface RosterRec { code: string; name: string; status?: string; province?: string; address?: string; email?: string }
-export interface PrevEmp { code: string; name: string; order: number; status: string; phepThang: number | null; phepTonTruoc: number | null; phepTonSau: number | null; days: string[] }
+export interface PrevEmp { code: string; name: string; order: number; status: string; phepThang: number | null; phepTonTruoc: number | null; phepTonSau: number | null; days: string[]; group?: string; position?: string; province?: string /* có khi lấy từ bảng trên web */ }
 export interface PrevSheet { month: number; year: number; employees: PrevEmp[] }
 
 // ─── Nhận loại file ───────────────────────────────────────────────────────────
@@ -76,6 +76,13 @@ export function classifyCall(org: string, orgCode: string, note: string, task: s
   return { kind: 'KH' }
 }
 
+/** Trạng thái call được tính: "Đã duyệt" (báo cáo call) · "Đã đánh giá" (sheet, QL đã đánh giá) · "Đã hoàn thành" (sheet, chưa đánh giá — tạm tính) */
+export const isApprovedStatus = (s: string) => /da duyet|da danh gia|da hoan thanh/.test(norm(s))
+/** Call chưa QL đánh giá (sheet: "Đã hoàn thành") — vẫn tạm tính, ghi chú để biết */
+export const isPendingStatus = (s: string) => /da hoan thanh/.test(norm(s))
+/** Quá hạn duyệt: "Hết hạn duyệt" (báo cáo call) · "Duyệt chậm-Hủy" (sheet) — tính hay không theo quy tắc countExpired */
+export const isExpiredStatus = (s: string) => /het han duyet|duyet cham/.test(norm(s))
+
 /** Call ở tổ chức "Khách hàng khai phá" (tìm khách mới) — có quy tắc riêng (excludeProspect) */
 export const isProspectOrg = (org: string) => /khai pha/.test(norm(org))
 
@@ -97,16 +104,18 @@ function callCols(H: Row) {
   return {
     code: col(H, /^ma nhan vien$/, /ma nhan vien/, /^ma nv$/),
     name: col(H, /^ten nhan vien$/, /ten nhan vien/, /^ho ten nv$/, /^ho (va )?ten/),
-    org: col(H, /^ten to chuc$/, /ten to chuc/, /^to chuc$/, /^ten don vi$/, /^don vi$/, /^ten co so$/, /^ten nha thuoc$/, /^nha thuoc$/),
+    org: col(H, /^ten to chuc$/, /ten to chuc/, /khach hang to chuc/, /^to chuc$/, /^ten don vi$/, /^don vi\b/, /^ten co so$/, /^ten nha thuoc$/, /^nha thuoc$/),
     orgCode: col(H, /^ma to chuc$/, /^ma don vi$/),
     cust: col(H, /^loai khach hang$/, /^ten khach hang$/, /^khach hang$/),
     at: col(H, /^thoi gian check ?-?in$/, /thoi gian check ?-?in/),
     date: col(H, /^ngay$/, /^ngay check ?-?in$/),
     time: col(H, /^gio check ?-?in$/),
     status: col(H, /^trang thai$/, /^trang thai duyet$/, /^tinh trang duyet$/),
-    note: col(H, /^ghi chu$/, /^noi dung$/),
+    note: col(H, /^ghi chu$/, /^ghi chu/, /^noi dung$/, /^noi dung/),
     task: col(H, /^ten nhiem vu$/, /nhiem vu/),
     kind: col(H, /^loai call$/),
+    pos: col(H, /^chuc danh$/, /^chuc vu$/, /^vi tri$/),
+    group: col(H, /^nhom( gp)?$/, /^ten nhom$/),
   }
 }
 
@@ -171,11 +180,13 @@ export function parseCallDetailAll(buf: Buffer): CallRec[] {
       const cls = classifyCall(org, orgCode, note, task)
       // File có cột "Loại call" ghi sẵn → dùng cột đó (trừ call không tính: di chuyển / thể thao / bếp ăn)
       const lk = c.kind >= 0 ? norm(r[c.kind]) : ''
-      if (cls.kind !== 'BO' && lk) cls.kind = /^van phong/.test(lk) ? 'VP' : /^nha rieng/.test(lk) ? 'NR' : /^khach hang/.test(lk) ? 'KH' : cls.kind
+      // "Hành chính/Văn phòng" (sheet) gồm cả VP công ty và nhà riêng → tổ chức có chữ "riêng" vẫn là nhà riêng
+      if (cls.kind !== 'BO' && lk) cls.kind = /^van phong|^hanh chinh/.test(lk) ? (cls.kind === 'NR' && /^hanh chinh/.test(lk) ? 'NR' : 'VP') : /^nha rieng/.test(lk) ? 'NR' : /^khach hang/.test(lk) ? 'KH' : cls.kind
       const prospect = isProspectOrg(org) || /khach hang khai pha/.test(norm(v(r, c.cust)))
       // Sheet không có cột trạng thái (dạng B) → coi như đã duyệt (file mô tả sẽ báo thiếu cột)
       const status = c.status >= 0 ? str(r[c.status]) : 'Đã duyệt'
-      out.push({ code, name: v(r, c.name), at, day: at.getDate(), org, orgCode, task, note, status, ...cls, ...(prospect ? { prospect: true } : {}) })
+      const pos = v(r, c.pos), grp = v(r, c.group).split(',')[0].trim()
+      out.push({ code, name: v(r, c.name), at, day: at.getDate(), org, orgCode, task, note, status, ...cls, ...(prospect ? { prospect: true } : {}), ...(pos ? { position: pos } : {}), ...(grp ? { group: grp } : {}) })
     }
   }
   return out

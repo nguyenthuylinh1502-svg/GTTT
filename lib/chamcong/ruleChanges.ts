@@ -15,7 +15,7 @@ export const RULE_CHANGE_KEYS: { key: string; label: string; kind: RuleChangeKin
   { key: 'minCallsSpecial', label: 'Số call ngày họp nhóm / đào tạo / giao ban', kind: 'num', hint: '' },
   { key: 'roleplayCalls', label: '1 roleplay = số call', kind: 'num', hint: '' },
   { key: 'minCallsAffectsWork', label: 'Thiếu call thì trừ công', kind: 'bool', hint: 'Có = máy tự bỏ buổi ít call hơn khi không đủ số call; Không = chỉ đánh ⚠ (đang dùng)' },
-  { key: 'countExpired', label: 'Tính cả call "Hết hạn duyệt"', kind: 'bool', hint: 'Có = call hết hạn duyệt vẫn tính công; Không = chỉ tính call Đã duyệt (đang dùng)' },
+  { key: 'countExpired', label: 'Tính cả call "Hết hạn duyệt" / "Duyệt chậm-Hủy"', kind: 'bool', hint: 'Có = call hết hạn duyệt / duyệt chậm vẫn tính công; Không = chỉ tính call Đã duyệt / Đã đánh giá (đang dùng)' },
   { key: 'vpnrNeedReason', label: 'Call VP / nhà riêng phải có lý do mới tính', kind: 'bool', hint: 'Có = call VP / nhà riêng không thấy họp / đào tạo / roleplay / giao ban thì không tính; Không = vẫn tính, chỉ ghi chú (đang dùng)' },
   { key: 'excludeProspect', label: 'Call "Khách hàng khai phá" không tính', kind: 'bool', hint: 'Có = call ở tổ chức "Khách hàng khai phá" không tính công: không dùng để xét giờ check sáng / chiều, không đếm vào số call; Không = vẫn tính như call khách hàng' },
   { key: 'newHireOfficeDays', label: 'NV mới: số ngày đầu check tại VP vẫn tính', kind: 'num', hint: 'Đang dùng: 3 ngày' },
