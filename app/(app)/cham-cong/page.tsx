@@ -281,9 +281,15 @@ function SlotBox({ slot, files, busy, disabled, onUpload, onRemove, extra }: { s
   )
 }
 
-// Call chi tiết lấy thẳng từ link Google Sheet: dán link 1 lần, máy tự lấy lại định kỳ (tháng sau dùng tiếp link cũ)
-type SheetSync = { at?: string; ok?: boolean; changed?: boolean; info?: string; error?: string; calls?: number; by?: string; recalculated?: boolean }
-type SheetSt = { link: { short: string; from: string; own: boolean; by?: string; at?: string } | null; off: boolean; sync: SheetSync | null; autoEveryH: number; autoFromH: number; autoToH: number }
+// Call chi tiết lấy thẳng từ Google Sheet. Sheet riêng tư (chỉ mở cho vài tài khoản) → Apps Script chạy bằng tài khoản
+// Google của người dùng gửi dữ liệu về mỗi giờ; sheet "ai có link cũng xem được" → web tự tải mỗi 3 giờ.
+type SheetSync = { at?: string; ok?: boolean; changed?: boolean; info?: string; error?: string; calls?: number; by?: string; recalculated?: boolean; fileId?: number }
+type SheetSt = {
+  mode: 'push' | 'link' | null
+  push: { sheet: string; by?: string; at?: string; lastAt?: string; lastOk?: boolean; lastMsg?: string } | null
+  link: { short: string; from: string; own: boolean; by?: string; at?: string } | null
+  off: boolean; sync: SheetSync | null; autoEveryH: number; autoFromH: number; autoToH: number
+}
 
 function SheetBox({ month, year, approved, onChanged }: { month: number; year: number; approved: boolean; onChanged: () => void }) {
   const st = useApi<SheetSt | null>(`/api/cham-cong/sheet?month=${month}&year=${year}`, null)
@@ -291,60 +297,101 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState<{ kind: 'ok' | 'warn' | 'error'; t: string } | null>(null)
+  const [needScript, setNeedScript] = useState(false) // hiện hướng dẫn Apps Script
+  const [script, setScript] = useState('')
+  const [copied, setCopied] = useState(false)
+  const taRef = useRef<HTMLTextAreaElement>(null)
   const d = st.data
   const when = (x?: string) => (x ? new Date(x).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '')
   const fromLabel = (k: string) => `T${Number(k.slice(5))}/${k.slice(0, 4)}`
   const syncText = (s: SheetSync) => s.changed
-    ? `Đã lấy dữ liệu mới: ${s.info ?? ''}.${s.recalculated ? ' Bảng công đã tự tính lại (ô sửa tay giữ nguyên).' : ' Bấm "Tính công" để ra bảng.'}`
+    ? `Đã lấy dữ liệu: ${s.info ?? ''}.${s.recalculated ? ' Bảng công đã tự tính lại (ô sửa tay giữ nguyên).' : ' Bấm "Tính công" để ra bảng.'}`
     : 'Sheet không có gì mới so với lần lấy trước.'
-  async function go(kind: 'save' | 'sync' | 'stop') {
+  const after = async () => { await st.reload(); onChanged() }
+  async function go(kind: 'save' | 'sync' | 'stop' | 'script') {
     setMsg(null); setBusy(kind)
     try {
       if (kind === 'stop') {
-        if (!confirm(`Ngừng tự lấy call chi tiết từ Google Sheet từ tháng ${month}/${year}?\n\nDữ liệu đã lấy vẫn giữ nguyên. Muốn lấy lại thì dán link.`)) return
+        if (!confirm('Ngừng lấy call chi tiết từ Google Sheet?\n\nDữ liệu đã lấy vẫn giữ nguyên; mã Apps Script cũ (nếu có) hết hiệu lực. Muốn lấy lại thì dán link.')) return
         await api(`/api/cham-cong/sheet?month=${month}&year=${year}`, { method: 'DELETE' })
-        setMsg({ kind: 'ok', t: 'Đã ngừng lấy từ Google Sheet.' })
+        setScript(''); setNeedScript(false); setMsg({ kind: 'ok', t: 'Đã ngừng lấy từ Google Sheet.' })
+      } else if (kind === 'script') {
+        const r = await api<{ script: string }>('/api/cham-cong/sheet', { body: { action: 'script', month, year, url } })
+        setScript(r.script); setCopied(false); setEditing(false)
       } else {
-        const r = await api<{ ok: boolean; error?: string; sync?: SheetSync }>('/api/cham-cong/sheet', { body: kind === 'save' ? { month, year, url } : { month, year } })
+        const r = await api<{ ok: boolean; code?: string; error?: string; sync?: SheetSync }>('/api/cham-cong/sheet', { body: kind === 'save' ? { month, year, url } : { month, year } })
+        if (r.code === 'NOT_SHARED') { setNeedScript(true); return }
         if (r.ok && r.sync) { setMsg({ kind: 'ok', t: syncText(r.sync) }); setEditing(false); setUrl('') }
-        else { setMsg({ kind: 'warn', t: `Đã lưu link nhưng chưa lấy được dữ liệu: ${r.error}` }); setEditing(false); setUrl('') }
+        else setMsg({ kind: 'warn', t: `Đã lưu link nhưng chưa lấy được dữ liệu: ${r.error}` })
       }
-      await st.reload(); onChanged()
+      await after()
     } catch (e: any) { setMsg({ kind: 'error', t: e.message }) } finally { setBusy('') }
   }
-  const s = d?.sync
-  const showForm = editing || (!!d && !d.link)
+  async function copy() {
+    try { await navigator.clipboard.writeText(script) } catch { taRef.current?.select(); document.execCommand('copy') }
+    setCopied(true)
+  }
+  const s = d?.sync, p = d?.push
+  const showForm = !approved && !script && (editing || (!!d && !d.mode))
   return (
     <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/50 px-3 py-2.5 text-sm">
       <div className="flex items-center gap-2 flex-wrap">
         <Link2 size={15} className="text-sky-700" />
         <b className="text-brand-ink">Lấy từ Google Sheet</b>
-        {d?.link ? <span className="badge-green">Đang dùng</span> : <span className="badge-slate">Chưa có link</span>}
+        {d?.mode === 'push' ? <span className="badge-green">Apps Script gửi về</span> : d?.mode === 'link' ? <span className="badge-green">Link công khai</span> : <span className="badge-slate">Chưa cài</span>}
+        {p && <span className="text-xs text-slate-500 break-all">{p.sheet}{p.by ? ` · tạo mã bởi ${p.by} ${when(p.at)}` : ''}</span>}
         {d?.link && <span className="text-xs text-slate-500 break-all">{d.link.short}{d.link.own ? (d.link.by ? ` · dán bởi ${d.link.by} ${when(d.link.at)}` : '') : ` · dùng tiếp link của ${fromLabel(d.link.from)}`}</span>}
         <div className="flex-1" />
-        {d?.link && !approved && <>
-          <button className="btn-primary !px-3 !py-1.5" disabled={!!busy} onClick={() => go('sync')}><RefreshCw size={14} className={busy === 'sync' ? 'animate-spin' : ''} /> {busy === 'sync' ? 'Đang lấy…' : 'Cập nhật ngay'}</button>
-          <button className="btn-secondary !px-3 !py-1.5" disabled={!!busy} onClick={() => { setEditing(!editing); setMsg(null) }}>Đổi link</button>
+        {d?.mode && !approved && <>
+          {d.mode === 'link' && <button className="btn-primary !px-3 !py-1.5" disabled={!!busy} onClick={() => go('sync')}><RefreshCw size={14} className={busy === 'sync' ? 'animate-spin' : ''} /> {busy === 'sync' ? 'Đang lấy…' : 'Cập nhật ngay'}</button>}
+          {d.mode === 'push' && <button className="btn-secondary !px-3 !py-1.5" disabled={!!busy} onClick={() => st.reload()}><RefreshCw size={14} /> Kiểm tra</button>}
+          <button className="btn-secondary !px-3 !py-1.5" disabled={!!busy} onClick={() => { setEditing(!editing); setScript(''); setNeedScript(false); setMsg(null) }}>{d.mode === 'push' ? 'Tạo lại mã' : 'Đổi link'}</button>
           <button className="btn-secondary !px-3 !py-1.5" disabled={!!busy} onClick={() => go('stop')}>Ngừng lấy</button>
         </>}
       </div>
-      {s?.at && d?.link && (
-        <p className={'text-xs mt-1.5 ' + (s.ok ? 'text-slate-600' : 'text-amber-700')}>
-          {s.ok ? '✅' : '⚠️'} Lần lấy gần nhất: {when(s.at)}{s.by ? ` (${s.by})` : ''} — {s.ok ? (s.info ?? '') : s.error}
+      {d?.mode === 'push' && p && (
+        <p className={'text-xs mt-1.5 ' + (!p.lastAt ? 'text-amber-700' : p.lastOk ? 'text-slate-600' : 'text-amber-700')}>
+          {!p.lastAt ? '⏳ Chưa nhận được dữ liệu lần nào — làm bước 3 (chạy hàm caiDat trong Apps Script) rồi bấm "Kiểm tra".'
+            : <>{p.lastOk ? '✅' : '⚠️'} Lần nhận gần nhất: {when(p.lastAt)} — {p.lastMsg}</>}
+        </p>
+      )}
+      {s?.at && d?.mode && (d.mode === 'link' || s.fileId != null || !s.ok) && (
+        <p className={'text-xs mt-1 ' + (s.ok ? 'text-slate-600' : 'text-amber-700')}>
+          {s.ok ? '✅' : '⚠️'} Kỳ T{month}/{year}: {when(s.at)}{s.by ? ` (${s.by})` : ''} — {s.ok ? (s.info ?? '') : s.error}
           {!s.ok && s.info ? <span className="block text-slate-500">Đang dùng dữ liệu lấy được trước đó: {s.info}</span> : null}
         </p>
       )}
-      {d?.link && <p className="text-xs text-slate-400 mt-1">Máy tự lấy lại mỗi {d.autoEveryH} giờ ({d.autoFromH}h–{d.autoToH}h) cho tháng này và tháng trước (nếu chưa duyệt). Có dữ liệu mới thì bảng đã tính sẽ tự tính lại; ô sửa tay giữ nguyên.</p>}
-      {showForm && !approved && (
+      {d?.mode === 'push' && <p className="text-xs text-slate-400 mt-1">Google tự gửi về mỗi giờ ({d.autoFromH}h–{d.autoToH}h) cho tháng này (và tháng trước nếu chưa duyệt). Có dữ liệu mới thì bảng đã tính tự tính lại; ô sửa tay giữ nguyên. Muốn gửi ngay: mở script.google.com → dự án → chọn hàm <b>guiNgay</b> → ▶ Chạy.</p>}
+      {d?.mode === 'link' && <p className="text-xs text-slate-400 mt-1">Máy tự lấy lại mỗi {d.autoEveryH} giờ ({d.autoFromH}h–{d.autoToH}h) cho tháng này và tháng trước (nếu chưa duyệt). Có dữ liệu mới thì bảng đã tính sẽ tự tính lại; ô sửa tay giữ nguyên.</p>}
+      {showForm && (
         <div className="mt-2 space-y-1.5">
           <div className="flex gap-2">
-            <input className="input" value={url} placeholder="Dán link Google Sheet: https://docs.google.com/spreadsheets/d/…" onChange={e => setUrl(e.target.value)} />
-            <button className="btn-primary whitespace-nowrap" disabled={!!busy || !url.trim()} onClick={() => go('save')}>{busy === 'save' ? 'Đang lấy…' : 'Lưu & lấy dữ liệu'}</button>
+            <input className="input" value={url} placeholder="Dán link Google Sheet (copy trên thanh địa chỉ khi đang mở sheet): https://docs.google.com/spreadsheets/d/…" onChange={e => { setUrl(e.target.value); setNeedScript(false) }} />
+            <button className="btn-primary whitespace-nowrap" disabled={!!busy || !url.trim()} onClick={() => go('save')}>{busy === 'save' ? 'Đang thử…' : 'Lưu & lấy dữ liệu'}</button>
           </div>
-          <p className="text-xs text-slate-500">Trong Google Sheet: bấm <b>Chia sẻ</b> → "Quyền truy cập chung" chọn <b>Bất kỳ ai có đường liên kết</b> (Người xem) → <b>Sao chép đường liên kết</b> → dán vào đây. Link được lưu mã hóa; các tháng sau tự dùng tiếp link này.</p>
+          {!needScript && <p className="text-xs text-slate-500">Dán link rồi bấm nút: sheet mở cho "bất kỳ ai có đường liên kết" thì web tự lấy luôn; sheet chỉ mở cho một số tài khoản (bạn là Người xem) thì web hướng dẫn cài Apps Script — vài phút, làm 1 lần. <button className="text-brand-accent underline" disabled={!url.trim()} onClick={() => setNeedScript(true)}>Dùng Apps Script luôn</button></p>}
         </div>
       )}
-      {d?.off && !d.link && <p className="text-xs text-slate-500 mt-1">Đã ngừng lấy từ Google Sheet — dán link để lấy lại.</p>}
+      {(needScript || script) && !approved && (
+        <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 space-y-2 text-[13px]">
+          {!script && <>
+            <p><b>Sheet chỉ mở cho một số tài khoản Google</b> nên máy chủ không tự vào đọc được — quyền "Người xem" là của tài khoản Google của bạn, máy chủ không đăng nhập bằng tài khoản đó. Không cần nhờ chủ sheet: cài 1 đoạn mã chạy bằng <b>chính tài khoản Google của bạn</b> (có quyền xem là đủ). Mã chỉ đọc sheet rồi gửi về web này mỗi giờ; sheet vẫn riêng tư.</p>
+            <button className="btn-primary" disabled={!!busy || !url.trim()} onClick={() => go('script')}>{busy === 'script' ? 'Đang tạo…' : 'Bước 1: Tạo mã Apps Script'}</button>
+          </>}
+          {script && <>
+            <p className="font-semibold text-brand-ink">Bước 1 — Sao chép đoạn mã (đã điền sẵn link sheet và mã bí mật của web):</p>
+            <textarea ref={taRef} readOnly className="input font-mono !text-[11px] h-28" value={script} onFocus={e => e.target.select()} />
+            <button className="btn-primary" onClick={copy}>{copied ? '✅ Đã sao chép' : 'Sao chép mã'}</button>
+            <ol className="list-decimal pl-5 space-y-1">
+              <li value={2}><b>Mở <a className="text-brand-accent underline" href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">script.google.com</a></b> (đăng nhập đúng tài khoản Google đang xem được sheet) → nếu chưa vào thẳng dự án thì bấm <b>Dự án mới</b> → xóa hết chữ có sẵn → dán mã → bấm biểu tượng 💾 <b>Lưu</b>.</li>
+              <li>Ở thanh trên, ô chọn hàm chọn <b>caiDat</b> → bấm <b>▶ Chạy</b> → <b>Xem xét các quyền</b> → chọn tài khoản → hiện "Google chưa xác minh ứng dụng này" thì bấm <b>Nâng cao</b> → <b>Đi tới Dự án không có tiêu đề (không an toàn)</b> → <b>Cho phép</b>. Cảnh báo này hiện với mọi đoạn mã tự cài, không phải lỗi.</li>
+              <li>Đợi khoảng 1 phút → bấm <b>Kiểm tra</b> ở trên. Thấy "✅ Lần nhận gần nhất" là xong — từ giờ Google tự gửi mỗi giờ.</li>
+            </ol>
+            <p className="text-xs text-slate-500">Mã bí mật chỉ dùng để gửi dữ liệu về web này; đừng chia sẻ đoạn mã cho người khác. Bấm "Tạo lại mã" thì mã cũ hết hiệu lực (phải dán đoạn mã mới vào Apps Script).</p>
+          </>}
+        </div>
+      )}
+      {d?.off && !d.mode && <p className="text-xs text-slate-500 mt-1">Đã ngừng lấy từ Google Sheet — dán link để lấy lại.</p>}
       {msg && <div className="mt-2"><Alert kind={msg.kind}>{msg.t}</Alert></div>}
       {st.error && <div className="mt-2"><Alert>{st.error}</Alert></div>}
     </div>

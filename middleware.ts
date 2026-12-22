@@ -2,7 +2,8 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { SESSION_COOKIE, verifySession } from '@/lib/session'
 
-const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/auth/setup']
+// /api/cham-cong/sheet/push: Apps Script của người dùng gửi dữ liệu call về — tự xác thực bằng mã bí mật (xem route)
+const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/auth/setup', '/api/cham-cong/sheet/push']
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl

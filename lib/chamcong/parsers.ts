@@ -48,7 +48,7 @@ export function detectKinds(buf: Buffer): FileKind[] {
   try { wb = readBook(buf) } catch { return [] }
   const kinds: FileKind[] = []
   const names = wb.SheetNames.map(norm)
-  if (headerOf(wb, [/thoi gian check ?in/, /ma nhan vien/, /ten to chuc/, /trang thai/], 3)) kinds.push('CALL_DETAIL')
+  if (wb.SheetNames.some(n => callHeader(rows(wb.Sheets[n])).h >= 0)) kinds.push('CALL_DETAIL')
   if (headerOf(wb, [/ngay lam buoi sang/, /ngay lam buoi chieu/, /ngay nghi/, /ma nhan vien/], 3)) kinds.push('CALL_TEAM')
   if (headerOf(wb, [/ma phieu/, /loai nghi/, /so buoi nghi/, /ngay nghi/], 3)) kinds.push('LEAVE')
   if (names.some(n => /hop nhom|diem danh|role ?play|^role/.test(n))) kinds.push('KQGP')
@@ -79,6 +79,62 @@ export function classifyCall(org: string, orgCode: string, note: string, task: s
 /** Call ở tổ chức "Khách hàng khai phá" (tìm khách mới) — có quy tắc riêng (excludeProspect) */
 export const isProspectOrg = (org: string) => /khai pha/.test(norm(org))
 
+/** Dòng tiêu đề của file call chi tiết. Nhận 2 dạng:
+ *  A — "Báo cáo call nhân viên": Thời gian check In (ngày + giờ), Mã nhân viên, Tên tổ chức, Trạng thái…
+ *  B — sheet "DL call hàng ngày": Ngày + Giờ check-in tách 2 cột, Mã nhân viên, Họ tên NV… */
+export function callHeader(rs: Row[]): { h: number; fmt: 'A' | 'B' | null } {
+  const a = findHeader(rs, [/thoi gian check ?-?in/, /ma nhan vien/, /ten to chuc/, /trang thai/], 3)
+  if (a >= 0) return { h: a, fmt: 'A' }
+  for (let i = 0; i < Math.min(rs.length, 30); i++) {
+    const c = rs[i].map(norm)
+    if (c.some(x => /^gio check ?-?in$/.test(x)) && c.some(x => /^ngay( check ?-?in)?$/.test(x)) && c.some(x => /^ma nhan vien$|^ma nv$/.test(x))) return { h: i, fmt: 'B' }
+  }
+  return { h: -1, fmt: null }
+}
+
+/** Cột của file call chi tiết (-1 = không có) */
+function callCols(H: Row) {
+  return {
+    code: col(H, /^ma nhan vien$/, /ma nhan vien/, /^ma nv$/),
+    name: col(H, /^ten nhan vien$/, /ten nhan vien/, /^ho ten nv$/, /^ho (va )?ten/),
+    org: col(H, /^ten to chuc$/, /ten to chuc/, /^to chuc$/, /^ten don vi$/, /^don vi$/, /^ten co so$/, /^ten nha thuoc$/, /^nha thuoc$/),
+    orgCode: col(H, /^ma to chuc$/, /^ma don vi$/),
+    cust: col(H, /^loai khach hang$/, /^ten khach hang$/, /^khach hang$/),
+    at: col(H, /^thoi gian check ?-?in$/, /thoi gian check ?-?in/),
+    date: col(H, /^ngay$/, /^ngay check ?-?in$/),
+    time: col(H, /^gio check ?-?in$/),
+    status: col(H, /^trang thai$/, /^trang thai duyet$/, /^tinh trang duyet$/),
+    note: col(H, /^ghi chu$/, /^noi dung$/),
+    task: col(H, /^ten nhiem vu$/, /nhiem vu/),
+    kind: col(H, /^loai call$/),
+  }
+}
+
+/** Giờ trong ô: "09:02:35" hoặc số Excel (phần lẻ của ngày) → giây trong ngày */
+function timeOfDay(v: unknown): number | null {
+  if (typeof v === 'number') { const f = v % 1; return f > 0 || v === 0 ? Math.round(f * 86400) : null }
+  const m = String(v ?? '').match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/)
+  return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] ?? 0) : null
+}
+
+/** Mô tả cấu trúc file call: dạng, cột còn thiếu (để báo cho người dùng), tiêu đề đọc được */
+export function callFileInfo(buf: Buffer): { fmt: 'A' | 'B' | null; missing: string[]; headers: string[] } {
+  const wb = readBook(buf)
+  let first: string[] = []
+  for (const n of wb.SheetNames) {
+    const rs = rows(wb.Sheets[n])
+    if (!first.length) first = (rs.find(r => r.filter(v => str(v)).length >= 3) ?? []).map(str).filter(Boolean)
+    const { h, fmt } = callHeader(rs)
+    if (h < 0) continue
+    const c = callCols(rs[h])
+    const missing: string[] = []
+    if (c.org < 0) missing.push('Tên tổ chức (không phân loại được VP / nhà riêng / khai phá)')
+    if (c.status < 0) missing.push('Trạng thái (coi mọi call là Đã duyệt)')
+    return { fmt, missing, headers: rs[h].map(str).filter(Boolean) }
+  }
+  return { fmt: null, missing: [], headers: first }
+}
+
 /** Đọc call chi tiết của 1 tháng */
 export function parseCallDetail(buf: Buffer, month: number, year: number): CallRec[] {
   return parseCallDetailAll(buf).filter(c => c.at.getMonth() + 1 === month && c.at.getFullYear() === year)
@@ -97,30 +153,29 @@ export function parseCallDetailAll(buf: Buffer): CallRec[] {
   const out: CallRec[] = []
   for (const n of wb.SheetNames) {
     const rs = rows(wb.Sheets[n])
-    const h = findHeader(rs, [/thoi gian check ?in/, /ma nhan vien/, /ten to chuc/, /trang thai/], 3)
+    const { h } = callHeader(rs)
     if (h < 0) continue
-    const H = rs[h]
-    const c = {
-      code: col(H, /^ma nhan vien$/, /ma nhan vien/, /^ma nv$/),
-      name: col(H, /^ten nhan vien$/, /ten nhan vien/),
-      org: col(H, /^ten to chuc$/, /ten to chuc/),
-      orgCode: col(H, /^ma to chuc$/),
-      at: col(H, /^thoi gian check ?in$/, /thoi gian check ?in/),
-      status: col(H, /^trang thai$/),
-      note: col(H, /^ghi chu$/),
-      task: col(H, /^ten nhiem vu$/, /nhiem vu/),
-      kind: col(H, /^loai call$/),
-    }
+    const c = callCols(rs[h])
+    const v = (r: Row, i: number) => (i >= 0 ? str(r[i]) : '')
     for (const r of rs.slice(h + 1)) {
       const code = empCode(r[c.code])
-      const at = parseDate(r[c.at])
+      let at: Date | null = null
+      if (c.at >= 0) at = parseDate(r[c.at])
+      else if (c.date >= 0) {
+        // Dạng B: ngày + giờ check-in ở 2 cột
+        const d = parseDate(r[c.date]), t = timeOfDay(r[c.time])
+        if (d && t != null) at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(t / 3600), Math.floor((t % 3600) / 60), t % 60)
+      }
       if (!code || !at) continue
-      const org = str(r[c.org]), orgCode = str(c.orgCode >= 0 ? r[c.orgCode] : ''), note = str(c.note >= 0 ? r[c.note] : ''), task = str(c.task >= 0 ? r[c.task] : '')
+      const org = v(r, c.org), orgCode = v(r, c.orgCode), note = v(r, c.note), task = v(r, c.task)
       const cls = classifyCall(org, orgCode, note, task)
       // File có cột "Loại call" ghi sẵn → dùng cột đó (trừ call không tính: di chuyển / thể thao / bếp ăn)
       const lk = c.kind >= 0 ? norm(r[c.kind]) : ''
       if (cls.kind !== 'BO' && lk) cls.kind = /^van phong/.test(lk) ? 'VP' : /^nha rieng/.test(lk) ? 'NR' : /^khach hang/.test(lk) ? 'KH' : cls.kind
-      out.push({ code, name: str(r[c.name]), at, day: at.getDate(), org, orgCode, task, note, status: str(r[c.status]), ...cls, ...(isProspectOrg(org) ? { prospect: true } : {}) })
+      const prospect = isProspectOrg(org) || /khach hang khai pha/.test(norm(v(r, c.cust)))
+      // Sheet không có cột trạng thái (dạng B) → coi như đã duyệt (file mô tả sẽ báo thiếu cột)
+      const status = c.status >= 0 ? str(r[c.status]) : 'Đã duyệt'
+      out.push({ code, name: v(r, c.name), at, day: at.getDate(), org, orgCode, task, note, status, ...cls, ...(prospect ? { prospect: true } : {}) })
     }
   }
   return out

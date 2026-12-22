@@ -59,7 +59,8 @@ export function describeFile(kind: FileKind, buf: Buffer, month: number, year: n
       case 'CALL_DETAIL': {
         const c = P.parseCallDetail(buf, month, year)
         const ok = c.filter(x => /da duyet/.test(norm(x.status))).length
-        return `${c.length} call tháng ${month} (${ok} đã duyệt) · ${new Set(c.map(x => x.code)).size} NV`
+        const miss = P.callFileInfo(buf).missing
+        return `${c.length} call tháng ${month} (${ok} đã duyệt) · ${new Set(c.map(x => x.code)).size} NV${miss.length ? ` · ⚠ thiếu cột ${miss.join('; ')}` : ''}`
       }
       case 'CALL_TEAM': return `${P.parseCallTeam(buf, month).length} NV`
       case 'LEAVE': return `${P.parseLeaves(buf, month, year).length} buổi nghỉ / lịch trong tháng ${month}`
