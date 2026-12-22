@@ -3,7 +3,7 @@
 // kèm màu họp nhóm và lý do cho từng ô để người chấm kiểm tra / sửa tay.
 import { groupKey, type CallRec, type Half, type LeaveRec, type Meeting, type NoteData, type PrevSheet, type Roleplay, type RosterRec, type TeamRec, type Training } from './parsers'
 import { hm, minutes, norm } from './xl'
-import { holidayDays, rulesForDay, type RuleChange } from './ruleChanges'
+import { appliesTo, ruleDays, rulesForDay, type RuleChange } from './ruleChanges'
 
 export const DEFAULT_RULES = {
   minCallsDay: 12, // tối thiểu call KH / ngày
@@ -21,6 +21,7 @@ export const DEFAULT_RULES = {
   homeMeetingGroups: [] as string[], // nhóm được họp/giao ban tại nhà riêng dù địa bàn có VP
   holidays: [] as string[], // ngày lễ thêm trong tháng (Tết, Giỗ Tổ, nghỉ bù...) — lễ cố định máy tự có
   vpnrNeedReason: false, // true = call VP / nhà riêng chỉ tính khi máy thấy lý do; false (mặc định) = vẫn tính, buổi chỉ đạt nhờ call đó thì đánh ⚠
+  excludeProspect: false, // true = call ở tổ chức "Khách hàng khai phá" không tính (không xét giờ, không đếm số call) — bật bằng quy tắc bổ sung có ngày hiệu lực
 }
 
 /** Lễ dương lịch cố định (Bộ luật Lao động + Ngày Văn hóa Việt Nam 24/11 từ 2026). Tết, Giỗ Tổ, nghỉ bù: nhập ở quy tắc tháng. */
@@ -190,10 +191,13 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
   const emps = buildEmployees(inp, rules)
   const amLatest = toMin(rules.amLatest), pmFrom = toMin(rules.pmFrom), pmTo = toMin(rules.pmTo)
 
-  const callsBy = new Map<string, CallRec[]>()
-  const okStatus = (s: string) => /da duyet/.test(norm(s)) || (rules.countExpired && /het han duyet/.test(norm(s)))
+  // Call "Đã duyệt" luôn tính; "Hết hạn duyệt" tính hay không theo quy tắc của từng ngày (countExpired)
+  const approvedSt = (s: string) => /da duyet/.test(norm(s))
+  const expiredSt = (s: string) => /het han duyet/.test(norm(s))
+  const okStatus = (s: string, r: Rules) => approvedSt(s) || (r.countExpired && expiredSt(s))
+  const callsBy = new Map<string, CallRec[]>() // đã duyệt + hết hạn duyệt (lọc lại theo quy tắc của ngày)
   for (const c of inp.calls) {
-    if (!okStatus(c.status)) continue
+    if (!approvedSt(c.status) && !expiredSt(c.status)) continue
     const k = `${c.code}-${c.day}`
     if (!callsBy.has(k)) callsBy.set(k, [])
     callsBy.get(k)!.push(c)
@@ -201,8 +205,6 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
   const allBy = new Map<string, CallRec[]>() // mọi call (kể cả hủy / hết hạn) — để xuất file kiểm tra
   for (const c of inp.calls) { const k = `${c.code}-${c.day}`; if (!allBy.has(k)) allBy.set(k, []); allBy.get(k)!.push(c) }
   const checks: Record<string, Record<number, CallCheck[]>> = {}
-  const rejectedBy = new Map<string, number>()
-  for (const c of inp.calls) if (!okStatus(c.status)) rejectedBy.set(`${c.code}-${c.day}`, (rejectedBy.get(`${c.code}-${c.day}`) ?? 0) + 1)
   const leavesBy = new Map<string, LeaveRec[]>()
   for (const l of inp.leaves) {
     if (!LEAVE_OK.test(norm(l.status))) continue
@@ -215,7 +217,8 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
   for (const r of inp.roleplays) if (!/khong dat/.test(norm(r.status))) roleBy.set(`${r.code}-${r.day}`, (roleBy.get(`${r.code}-${r.day}`) ?? 0) + 1)
   const teamBy = new Map(inp.team.map(t => [t.code, t]))
   const changes = inp.ruleChanges ?? []
-  const holidays = new Set([...inp.team.flatMap(t => t.holidays), ...fixedHolidays(month, year), ...(rules.holidays ?? []).map(Number).filter(n => n >= 1 && n <= N), ...holidayDays(changes, month, year)])
+  // Lễ chung; lễ từ quy tắc bổ sung cộng thêm theo phạm vi từng NV (empHolidays)
+  const holidays = new Set([...inp.team.flatMap(t => t.holidays), ...fixedHolidays(month, year), ...(rules.holidays ?? []).map(Number).filter(n => n >= 1 && n <= N)])
   const baseRules = rules
   const anyCallDays = new Map<string, Set<number>>() // ngày có bất kỳ call nào (mọi trạng thái)
   for (const c of inp.calls) { if (!anyCallDays.has(c.code)) anyCallDays.set(c.code, new Set()); anyCallDays.get(c.code)!.add(c.day) }
@@ -234,7 +237,13 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
   for (const emp of emps) {
     const team = teamBy.get(emp.code)
     const callDays = anyCallDays.get(emp.code) ?? new Set<number>()
-    const okDay = (d: number) => !!callsBy.get(`${emp.code}-${d}`)?.length
+    // Quy tắc bổ sung áp dụng cho NV này (theo phạm vi) → quy tắc từng ngày
+    const empChanges = changes.filter(c => appliesTo(c, emp))
+    const dayRules: Rules[] = Array.from({ length: N }, (_, i) => rulesForDay(baseRules, empChanges, year, month, i + 1))
+    const empHolidays = new Set([...holidays, ...ruleDays(empChanges, 'holiday', month, year)])
+    const ruleMeet = new Set(ruleDays(empChanges, 'meetingDay', month, year))
+    const callsOf = (d: number) => (callsBy.get(`${emp.code}-${d}`) ?? []).filter(c => okStatus(c.status, dayRules[d - 1]))
+    const okDay = (d: number) => callsOf(d).length > 0
     // Đã nghỉ từ tháng trước: cuối dòng bảng tháng trước để trống + tháng này không có call / call team / đơn
     const pv = prevBy.get(emp.code)
     const teamWorked = !!team && !team.noCall // call team có ghi ngày làm
@@ -269,7 +278,7 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
     const days: (DayCell | null)[] = []
     for (let d = 1; d <= N; d++) {
       // Quy tắc của ngày này: quy tắc tháng + quy tắc bổ sung đã có hiệu lực
-      const rules = rulesForDay(baseRules, changes, year, month, d)
+      const rules = dayRules[d - 1]
       const amLatest = toMin(rules.amLatest), pmFrom = toMin(rules.pmFrom), pmTo = toMin(rules.pmTo)
       const date = new Date(year, month - 1, d)
       const dow = date.getDay()
@@ -281,7 +290,9 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       const sat = dow === 6
       const half = sat ? '/2' : ''
       const why: string[] = []
-      const meeting = gk ? meetBy.get(`${gk}-${d}`) : undefined
+      const groupMeeting = gk ? meetBy.get(`${gk}-${d}`) : undefined
+      const meetRule = !groupMeeting && ruleMeet.has(d) // ngày họp / đào tạo chung nhập ở quy tắc bổ sung
+      const meeting: Half | undefined = groupMeeting ?? (meetRule ? 'FULL' : undefined)
       const color = meeting ? COLORS[meeting] : undefined
       const teamMark = team ? (team.noCall ? 'chưa call' : team.off.includes(d) ? 'Ro' : team.am.includes(d) ? 'x/Ro' : team.pm.includes(d) ? 'Ro/x' : 'x') : undefined
       const cell = (v: string, extra: Partial<DayCell> = {}): DayCell => ({ v, color, why, calls: 0, team: teamMark, ...extra })
@@ -293,8 +304,10 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       const meetLeave = leaves.some(l => WORK_LEAVE.test(norm(l.type)) && /hop|giao ban|dao tao|tap huan|\bhoc\b|hoi thao|training/.test(norm(l.reason))) // đơn đi họp / đào tạo
       const trainOk = !!training && /\bdat\b/.test(norm(training.result)) && !/khong dat/.test(norm(training.result))
       const newHireOffice = !!emp.startDay && d < emp.startDay + rules.newHireOfficeDays + 2
+      const prospectOut = (c: CallRec) => rules.excludeProspect && !!c.prospect
       const kindOf = (c: CallRec): { t: string; ok: boolean; why?: string } => {
         if (c.kind === 'BO') return { t: c.why ?? 'Không tính', ok: false, why: `${c.why ?? 'Di chuyển / thể thao / bếp ăn'} — không tính` }
+        if (prospectOut(c)) return { t: 'KH khai phá', ok: false, why: 'Khách hàng khai phá — không tính (quy tắc bổ sung)' }
         if (c.kind === 'KH') return { t: 'KH', ok: true }
         const p = c.kind
         if (meeting || meetLeave) return { t: `${p} - họp nhóm`, ok: true }
@@ -306,14 +319,14 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
         return { t: `${p} (chưa rõ lý do)`, ok: false, why: `${p === 'VP' ? 'Văn phòng' : 'Nhà riêng'}: máy không thấy họp nhóm / đào tạo / roleplay / giao ban — ${rules.vpnrNeedReason ? 'không tính' : 'vẫn tính, cần xem (khám SK, công tác…)'}` }
       }
       /** Call được tính công: mặc định mọi call trừ di chuyển / thể thao / bếp ăn; bật vpnrNeedReason thì VP / nhà riêng phải có lý do */
-      const counts = (c: CallRec) => (rules.vpnrNeedReason ? kindOf(c).ok : c.kind !== 'BO')
+      const counts = (c: CallRec) => !prospectOut(c) && (rules.vpnrNeedReason ? kindOf(c).ok : c.kind !== 'BO')
       const inTime = (c: CallRec) => { const t = Math.floor(minutes(c.at)); return t < 12 * 60 ? t <= amLatest : t >= pmFrom && t <= pmTo }
       /** Ghi đánh giá từng call của ngày (dayWhy: ngày không xét call — lễ, thai sản, chưa vào làm…) */
       const record = (dayWhy?: string) => {
         const all = [...(allBy.get(`${emp.code}-${d}`) ?? [])].sort((a, b) => +a.at - +b.at)
         if (!all.length) return
         ;(checks[emp.code] ??= {})[d] = all.map(c => {
-          const k = kindOf(c), st = okStatus(c.status)
+          const k = kindOf(c), st = okStatus(c.status, rules)
           const why = dayWhy ?? (!st ? `${c.status || 'Chưa duyệt'} — không tính` : k.why ?? '')
           return [hm(c.at), c.org.slice(0, 60), c.kind, c.status, k.t, inTime(c) ? 1 : 0, st && counts(c) && !dayWhy ? 1 : 0, why]
         })
@@ -326,10 +339,10 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       // 2. Ngày lễ (không phải CN)
       const onTS = emp.maternityFrom != null && d >= emp.maternityFrom && !(backDay && d >= backDay) && !okDay(d)
       if (onTS) { record('Thai sản'); why.push('Thai sản'); days.push(cell('TS' + half)); continue }
-      if (holidays.has(d)) { record('Ngày nghỉ lễ'); why.push('Ngày nghỉ lễ'); days.push(cell(emp.leaveEligible ? 'L' + half : 'Ro' + half)); continue }
+      if (empHolidays.has(d)) { record('Ngày nghỉ lễ'); why.push('Ngày nghỉ lễ'); days.push(cell(emp.leaveEligible ? 'L' + half : 'Ro' + half)); continue }
 
-      const calls = callsBy.get(`${emp.code}-${d}`) ?? []
-      const rejected = rejectedBy.get(`${emp.code}-${d}`) ?? 0
+      const calls = callsOf(d)
+      const rejected = (allBy.get(`${emp.code}-${d}`) ?? []).filter(c => !okStatus(c.status, rules)).length
 
       // 4. Nghỉ phép / việc riêng / không lương... theo buổi
       let amLeave: { sym: string; work?: boolean } | null = null
@@ -378,9 +391,12 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       const expired = rules.countExpired ? expiredAll : 0
       if (rejected - (rules.countExpired ? 0 : expiredAll) > 0) why.push(`${rejected - (rules.countExpired ? 0 : expiredAll)} call bị hủy (không tính)`)
       if (expiredAll) why.push(rules.countExpired ? `${expiredAll} call hết hạn duyệt (vẫn tính)` : `⚠ ${expiredAll} call "Hết hạn duyệt" chưa tính — nếu quản lý đã duyệt ngoài thì sửa tay ô này`)
-      if (ignored) why.push(`${ignored} call không tính (${rules.vpnrNeedReason ? 'di chuyển / thể thao / bếp ăn / VP, nhà riêng không lý do' : 'di chuyển / thể thao / bếp ăn'})`)
+      const nProspect = calls.filter(prospectOut).length
+      if (nProspect) why.push(`${nProspect} call "Khách hàng khai phá" — không tính`)
+      if (ignored - nProspect > 0) why.push(`${ignored - nProspect} call không tính (${rules.vpnrNeedReason ? 'di chuyển / thể thao / bếp ăn / VP, nhà riêng không lý do' : 'di chuyển / thể thao / bếp ăn'})`)
       if (roles) why.push(`Roleplay ${roles} lần = +${roles * rules.roleplayCalls} call`)
-      if (meeting) why.push(`Họp nhóm ${meeting === 'AM' ? 'buổi sáng' : meeting === 'PM' ? 'buổi chiều' : 'cả ngày'} — chỉ cần ${rules.minCallsSpecial} call`)
+      if (meetRule) why.push(`Ngày họp / đào tạo chung (quy tắc bổ sung) — chỉ cần ${rules.minCallsSpecial} call (vẫn xét giờ check)`)
+      else if (meeting) why.push(`Họp nhóm ${meeting === 'AM' ? 'buổi sáng' : meeting === 'PM' ? 'buổi chiều' : 'cả ngày'} — chỉ cần ${rules.minCallsSpecial} call`)
       else if (meetLeave) why.push(`Đơn đi họp / đào tạo — chỉ cần ${rules.minCallsSpecial} call (vẫn xét giờ check)`)
       else if (meetLike && !sat) why.push(`Giao ban / họp tại VP — chỉ cần ${rules.minCallsSpecial} call (vẫn xét giờ check)`)
       if (training) why.push(`Đào tạo T7: ${training.result}`)

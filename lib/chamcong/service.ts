@@ -11,7 +11,7 @@ export type FileKind = P.FileKind
 
 /** Các mục tải file — mỗi mục 1 ô tải riêng */
 export const SLOTS: { kind: FileKind; label: string; hint: string; required?: boolean }[] = [
-  { kind: 'CALL_DETAIL', label: 'Call chi tiết', hint: 'Báo cáo call nhân viên (VD: "Call t11.xlsx") — có thể tải nhiều file', required: true },
+  { kind: 'CALL_DETAIL', label: 'Call chi tiết', hint: 'Dán link Google Sheet (máy tự cập nhật hằng ngày) hoặc tải file báo cáo call nhân viên (VD: "Call t11.xlsx")', required: true },
   { kind: 'CALL_TEAM', label: 'Call team (chấm công app)', hint: 'File tổng hoặc từng nhóm (VD: "call team.xlsx", "T11 - Nhóm A.xlsx")', required: true },
   { kind: 'LEAVE', label: 'Đăng ký lịch / nghỉ phép', hint: 'Danh sách đăng kí lịch làm việc (sheet "T11 gp")' },
   { kind: 'KQGP', label: 'Kết quả GP', hint: 'Họp nhóm, điểm danh T7, roleplay (VD: "KQ GP T11.26.xlsx")' },
@@ -118,11 +118,20 @@ export function choosePrev(sheets: P.PrevSheet[], month: number, year: number, w
 export async function ruleChangesUpTo(month: number, year: number): Promise<RuleChange[]> {
   const end = `${year}-${String(month).padStart(2, '0')}-31`
   const rows = await prisma.ccRuleChange.findMany({ where: { fromDate: { lte: end } }, orderBy: [{ fromDate: 'asc' }, { id: 'asc' }] })
-  return rows.map(r => ({ id: r.id, from: r.fromDate, key: r.key, value: r.value, note: r.note }))
+  return rows.map(r => ({ id: r.id, from: r.fromDate, key: r.key, value: r.value, note: r.note, scope: r.scope }))
+}
+
+/** File call chi tiết đang lấy từ Google Sheet của kỳ (xem sheetSync.ts) */
+async function sheetFileIdOf(month: number, year: number): Promise<number | null> {
+  const v = (await prisma.appSetting.findUnique({ where: { key: `cc.callSheet.sync.${year}-${String(month).padStart(2, '0')}` } }))?.value
+  try { return v ? Number(JSON.parse(v).fileId) || null : null } catch { return null }
 }
 
 async function loadInput(periodId: number, month: number, year: number, rules: Rules): Promise<Loaded> {
   const files = await prisma.ccFile.findMany({ where: { periodId }, orderBy: { createdAt: 'asc' } })
+  // Bản lấy từ Google Sheet là mới nhất → đọc trước, call trùng với file tải tay thì lấy theo sheet (trạng thái duyệt mới hơn)
+  const sheetId = await sheetFileIdOf(month, year)
+  if (sheetId) files.sort((a, b) => Number(b.id === sheetId) - Number(a.id === sheetId))
   const inp: EngineInput = { month, year, calls: [], team: [], leaves: [], note: null, meetings: [], trainings: [], trainingDays: [], roleplays: [], roster: [], prev: null, joinDates: {}, rules, ruleChanges: await ruleChangesUpTo(month, year) }
   const warnings: string[] = []
   const callSeen = new Set<string>()
@@ -219,6 +228,27 @@ export async function computePeriod(month: number, year: number) {
   return stored
 }
 
+/** Quy tắc đổi → tính lại các tháng chịu ảnh hưởng (từ tháng của ngày hiệu lực trở đi, đã có file đầu vào).
+ *  Tháng đã duyệt giữ nguyên (khóa). Ô sửa tay luôn được giữ (nằm riêng ở CcOverride). */
+export async function recalcFrom(fromYmd: string): Promise<{ done: string[]; locked: string[]; failed: string[] }> {
+  const [fy, fm] = fromYmd.split('-').map(Number)
+  const periods = await prisma.ccPeriod.findMany({ where: { files: { some: {} } }, orderBy: [{ year: 'asc' }, { month: 'asc' }] })
+  const out = { done: [] as string[], locked: [] as string[], failed: [] as string[] }
+  for (const p of periods) {
+    if (p.year * 12 + p.month < fy * 12 + fm) continue
+    const name = `T${p.month}/${p.year}`
+    if (p.status === 'approved') { out.locked.push(name); continue }
+    try {
+      await computePeriod(p.month, p.year)
+      out.done.push(name)
+    } catch (e: any) {
+      console.error('[cham-cong] tính lại', name, e?.message ?? e)
+      out.failed.push(name)
+    }
+  }
+  return out
+}
+
 export async function loadTemplate(periodId: number, month: number, year: number): Promise<Buffer | null> {
   const files = await prisma.ccFile.findMany({ where: { periodId, kind: 'PREV_SHEET' }, orderBy: { createdAt: 'asc' } })
   let fallback: Buffer | null = null
@@ -247,7 +277,7 @@ export const COLOR_OPTIONS: { v: string; label: string }[] = [
 export interface GridDay { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; why?: string[]; note?: string }
 
 // Dòng lý do đưa vào comment (bỏ các dòng chỉ mang tính thông tin)
-const SHOW = /^(Call team|Sáng |Chiều |Không đủ|Đào tạo|Đơn |Điểm danh|Thai sản|Ngày nghỉ lễ|⚠|\d+ call bị hủy|Không có trong file call team|Chưa vào làm|Đã nghỉ việc|Đơn nghỉ việc)/
+const SHOW = /^(Call team|Sáng |Chiều |Không đủ|Đào tạo|Đơn |Điểm danh|Thai sản|Ngày nghỉ lễ|⚠|\d+ call bị hủy|\d+ call "Khách hàng khai phá"|Không có trong file call team|Chưa vào làm|Đã nghỉ việc|Đơn nghỉ việc)/
 
 /** Lý do ngắn gọn của 1 ô (giống comment người chấm hay ghi: "sáng k có call", "k có call 13-15h"...) */
 export function cellReason(c: GridDay): string {
@@ -302,7 +332,7 @@ export function buildGrid(p: PeriodWithOv, withWhy = false): GridRow[] {
     const phepThang = num('phepThang', emp.phepThang), phepTonTruoc = num('phepTonTruoc', emp.phepTonTruoc)
     const phepTong = phepThang + phepTonTruoc
     return {
-      code: emp.code, name: emp.name, group: emp.group, position: emp.position, isManager: emp.isManager,
+      code: emp.code, name: emp.name, group: emp.group, province: emp.province, position: emp.position, isManager: emp.isManager,
       status: o.get('status')?.value || emp.status, autoStatus: emp.status,
       days: gd, sum, phepThang, phepTonTruoc, phepTong, phepTonSau: phepTong - sum.P,
       note: o.has('note') ? o.get('note')!.value : emp.notes.join('; '),

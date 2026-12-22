@@ -1,17 +1,17 @@
 'use client'
 // Chấm công GP: tải file theo từng mục → tính công → xem / sửa tay từng ô → duyệt → xuất Excel theo mẫu
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, Download, Upload, Trash2, Lock, Unlock, Search, Paintbrush, RotateCcw, Settings2, FileUp, Eraser, BookOpen, FileSearch, Plus } from 'lucide-react'
+import { Calculator, Download, Upload, Trash2, Lock, Unlock, Search, Paintbrush, RotateCcw, Settings2, FileUp, Eraser, BookOpen, FileSearch, Plus, Link2, RefreshCw } from 'lucide-react'
 import { api, useApi, PageHeader, CardHead, Alert, Empty, Modal, MonthPicker, StatChip } from '@/components/ui'
 import { guideSections, describeChange } from '@/lib/chamcong/guide'
-import { RULE_CHANGE_KEYS, type RuleChange } from '@/lib/chamcong/ruleChanges'
+import { RULE_CHANGE_KEYS, SCOPE_TYPES, makeScope, scopeLabel, valueLabel, type RuleChange, type ScopeType } from '@/lib/chamcong/ruleChanges'
 import MailCard, { isOpenFb, ackOf, type FbRow } from './MailCard'
 
 type Slot = { kind: string; label: string; hint: string; required?: boolean }
 type FileRow = { id: number; kind: string; fileName: string; size: number; info: string | null; uploadedBy: string | null; createdAt: string }
 type GDay = { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; note?: string }
 type Sum = { X: number; P: number; ONL: number; CL: number; Ro: number; R: number; L: number; T: number; CT: number; TS: number; O: number; TG: number; Tong: number; unknown: string[] }
-type GRow = { code: string; name: string; group: string; position: string; isManager: boolean; status: string; autoStatus: string; days: (GDay | null)[]; sum: Sum; phepThang: number; phepTonTruoc: number; phepTong: number; phepTonSau: number; note: string; edited: string[]; hidden: boolean }
+type GRow = { code: string; name: string; group: string; province?: string; position: string; isManager: boolean; status: string; autoStatus: string; days: (GDay | null)[]; sum: Sum; phepThang: number; phepTonTruoc: number; phepTong: number; phepTonSau: number; note: string; edited: string[]; hidden: boolean }
 type Rules = Record<string, any>
 type Data = {
   month: number; year: number
@@ -123,6 +123,16 @@ export default function ChamCongPage() {
       {error && <Alert>{error}</Alert>}
       {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
       {data.stale && data.period?.computedAt !== undefined && data.files.length > 0 && !approved && <Alert kind="warn">File đầu vào hoặc quy tắc bổ sung đã thay đổi sau lần tính gần nhất — bấm <b>{data.period?.computedAt ? 'Tính lại' : 'Tính công'}</b>.</Alert>}
+      {(() => {
+        const end = `${year}-${String(month).padStart(2, '0')}-31`
+        const notes = rc.data.filter(r => r.key === 'note' && r.fromDate <= end)
+        return notes.length > 0 && data.grid.length > 0 ? (
+          <Alert kind="warn">
+            <p>Tháng này có {notes.length} quy tắc máy <b>chưa tự áp dụng</b> — các ô bị ảnh hưởng cần sửa tay (hoặc nhắn người lập trình để thêm vào máy):</p>
+            <ul className="list-disc pl-5">{notes.map(n => <li key={n.id}>{describeChange(toChange(n))}</li>)}</ul>
+          </Alert>
+        ) : null
+      })()}
 
       <GuideCard data={data} changes={rc.data} />
       <InputsCard key={ym} data={data} month={month} year={year} approved={approved} reload={reload} loading={loading} />
@@ -135,8 +145,19 @@ export default function ChamCongPage() {
 
 // ─── Hướng dẫn: cách làm, máy lấy dữ liệu từ đâu, quy tắc, cách kiểm tra ────────
 
-type RcRow = { id: number; fromDate: string; key: string; value: string; note: string | null; createdBy: string | null; createdAt: string }
-const toChange = (r: RcRow): RuleChange => ({ id: r.id, from: r.fromDate, key: r.key, value: r.value, note: r.note })
+type RcRow = { id: number; fromDate: string; key: string; value: string; scope: string | null; note: string | null; createdBy: string | null; createdAt: string }
+const toChange = (r: RcRow): RuleChange => ({ id: r.id, from: r.fromDate, key: r.key, value: r.value, note: r.note, scope: r.scope })
+type Recalc = { done: string[]; locked: string[]; failed: string[] }
+/** "Đã tính lại T11/2026 …; T10/2026 đã duyệt nên giữ nguyên …" */
+function recalcText(r: Recalc | undefined): string {
+  if (!r) return ''
+  const parts: string[] = []
+  if (r.done.length) parts.push(`Đã tự tính lại ${r.done.join(', ')} (ô sửa tay giữ nguyên).`)
+  if (r.locked.length) parts.push(`${r.locked.join(', ')} đã duyệt nên giữ nguyên — muốn áp dụng thì "Bỏ duyệt" rồi bấm "Tính lại".`)
+  if (r.failed.length) parts.push(`Chưa tính lại được ${r.failed.join(', ')} — mở tháng đó bấm "Tính lại".`)
+  if (!parts.length) parts.push('Chưa có tháng nào (đã tải file) chịu ảnh hưởng — tháng sau tính công sẽ tự áp dụng.')
+  return parts.join(' ')
+}
 
 function GuideCard({ data, changes }: { data: Data; changes: RcRow[] }) {
   const [open, setOpen] = useState<boolean | null>(null)
@@ -211,19 +232,20 @@ function InputsCard({ data, month, year, approved, reload, loading }: { data: Da
       <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3.5 mt-3">
         {data.slots.map(s => {
           const files = data.files.filter(f => f.kind === s.kind)
-          return <SlotBox key={s.kind} slot={s} files={files} busy={busy === s.kind} disabled={approved || !!busy} onUpload={l => upload(s.kind, l)} onRemove={remove} />
+          return <SlotBox key={s.kind} slot={s} files={files} busy={busy === s.kind} disabled={approved || !!busy} onUpload={l => upload(s.kind, l)} onRemove={remove}
+            extra={s.kind === 'CALL_DETAIL' ? <SheetBox month={month} year={year} approved={approved} onChanged={reload} /> : undefined} />
         })}
       </div>
     </div>
   )
 }
 
-function SlotBox({ slot, files, busy, disabled, onUpload, onRemove }: { slot: Slot; files: FileRow[]; busy: boolean; disabled: boolean; onUpload: (l: FileList | null) => void; onRemove: (f: FileRow) => void }) {
+function SlotBox({ slot, files, busy, disabled, onUpload, onRemove, extra }: { slot: Slot; files: FileRow[]; busy: boolean; disabled: boolean; onUpload: (l: FileList | null) => void; onRemove: (f: FileRow) => void; extra?: React.ReactNode }) {
   const ref = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
   return (
     <div
-      className={'rounded-2xl border p-4 transition-colors ' + (drag ? 'border-brand-accent bg-brand-soft' : files.length ? 'border-emerald-200 bg-emerald-50/40' : slot.required ? 'border-amber-200 bg-amber-50/30' : 'border-slate-200 bg-white')}
+      className={'rounded-2xl border p-4 transition-colors ' + (extra ? 'md:col-span-2 xl:col-span-3 ' : '') + (drag ? 'border-brand-accent bg-brand-soft' : files.length ? 'border-emerald-200 bg-emerald-50/40' : slot.required ? 'border-amber-200 bg-amber-50/30' : 'border-slate-200 bg-white')}
       onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
       onDrop={e => { e.preventDefault(); setDrag(false); if (!disabled) onUpload(e.dataTransfer.files) }}
     >
@@ -236,9 +258,10 @@ function SlotBox({ slot, files, busy, disabled, onUpload, onRemove }: { slot: Sl
           </div>
           <p className="text-xs text-slate-500 mt-0.5">{slot.hint}</p>
         </div>
-        <button className="btn-secondary !px-3 !py-1.5 flex-shrink-0" disabled={disabled} onClick={() => ref.current?.click()}><Upload size={14} /> {busy ? '…' : 'Tải'}</button>
+        <button className="btn-secondary !px-3 !py-1.5 flex-shrink-0" disabled={disabled} onClick={() => ref.current?.click()}><Upload size={14} /> {busy ? '…' : extra ? 'Tải file' : 'Tải'}</button>
         <input ref={ref} type="file" multiple className="hidden" accept=".xlsx,.xls,.xlsm,.csv,.zip" onChange={e => { onUpload(e.target.files); e.target.value = '' }} />
       </div>
+      {extra}
       {files.length > 0 && (
         <ul className="mt-3 space-y-1.5">
           {files.map(f => (
@@ -254,6 +277,76 @@ function SlotBox({ slot, files, busy, disabled, onUpload, onRemove }: { slot: Sl
           ))}
         </ul>
       )}
+    </div>
+  )
+}
+
+// Call chi tiết lấy thẳng từ link Google Sheet: dán link 1 lần, máy tự lấy lại định kỳ (tháng sau dùng tiếp link cũ)
+type SheetSync = { at?: string; ok?: boolean; changed?: boolean; info?: string; error?: string; calls?: number; by?: string; recalculated?: boolean }
+type SheetSt = { link: { short: string; from: string; own: boolean; by?: string; at?: string } | null; off: boolean; sync: SheetSync | null; autoEveryH: number; autoFromH: number; autoToH: number }
+
+function SheetBox({ month, year, approved, onChanged }: { month: number; year: number; approved: boolean; onChanged: () => void }) {
+  const st = useApi<SheetSt | null>(`/api/cham-cong/sheet?month=${month}&year=${year}`, null)
+  const [editing, setEditing] = useState(false)
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'warn' | 'error'; t: string } | null>(null)
+  const d = st.data
+  const when = (x?: string) => (x ? new Date(x).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '')
+  const fromLabel = (k: string) => `T${Number(k.slice(5))}/${k.slice(0, 4)}`
+  const syncText = (s: SheetSync) => s.changed
+    ? `Đã lấy dữ liệu mới: ${s.info ?? ''}.${s.recalculated ? ' Bảng công đã tự tính lại (ô sửa tay giữ nguyên).' : ' Bấm "Tính công" để ra bảng.'}`
+    : 'Sheet không có gì mới so với lần lấy trước.'
+  async function go(kind: 'save' | 'sync' | 'stop') {
+    setMsg(null); setBusy(kind)
+    try {
+      if (kind === 'stop') {
+        if (!confirm(`Ngừng tự lấy call chi tiết từ Google Sheet từ tháng ${month}/${year}?\n\nDữ liệu đã lấy vẫn giữ nguyên. Muốn lấy lại thì dán link.`)) return
+        await api(`/api/cham-cong/sheet?month=${month}&year=${year}`, { method: 'DELETE' })
+        setMsg({ kind: 'ok', t: 'Đã ngừng lấy từ Google Sheet.' })
+      } else {
+        const r = await api<{ ok: boolean; error?: string; sync?: SheetSync }>('/api/cham-cong/sheet', { body: kind === 'save' ? { month, year, url } : { month, year } })
+        if (r.ok && r.sync) { setMsg({ kind: 'ok', t: syncText(r.sync) }); setEditing(false); setUrl('') }
+        else { setMsg({ kind: 'warn', t: `Đã lưu link nhưng chưa lấy được dữ liệu: ${r.error}` }); setEditing(false); setUrl('') }
+      }
+      await st.reload(); onChanged()
+    } catch (e: any) { setMsg({ kind: 'error', t: e.message }) } finally { setBusy('') }
+  }
+  const s = d?.sync
+  const showForm = editing || (!!d && !d.link)
+  return (
+    <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/50 px-3 py-2.5 text-sm">
+      <div className="flex items-center gap-2 flex-wrap">
+        <Link2 size={15} className="text-sky-700" />
+        <b className="text-brand-ink">Lấy từ Google Sheet</b>
+        {d?.link ? <span className="badge-green">Đang dùng</span> : <span className="badge-slate">Chưa có link</span>}
+        {d?.link && <span className="text-xs text-slate-500 break-all">{d.link.short}{d.link.own ? (d.link.by ? ` · dán bởi ${d.link.by} ${when(d.link.at)}` : '') : ` · dùng tiếp link của ${fromLabel(d.link.from)}`}</span>}
+        <div className="flex-1" />
+        {d?.link && !approved && <>
+          <button className="btn-primary !px-3 !py-1.5" disabled={!!busy} onClick={() => go('sync')}><RefreshCw size={14} className={busy === 'sync' ? 'animate-spin' : ''} /> {busy === 'sync' ? 'Đang lấy…' : 'Cập nhật ngay'}</button>
+          <button className="btn-secondary !px-3 !py-1.5" disabled={!!busy} onClick={() => { setEditing(!editing); setMsg(null) }}>Đổi link</button>
+          <button className="btn-secondary !px-3 !py-1.5" disabled={!!busy} onClick={() => go('stop')}>Ngừng lấy</button>
+        </>}
+      </div>
+      {s?.at && d?.link && (
+        <p className={'text-xs mt-1.5 ' + (s.ok ? 'text-slate-600' : 'text-amber-700')}>
+          {s.ok ? '✅' : '⚠️'} Lần lấy gần nhất: {when(s.at)}{s.by ? ` (${s.by})` : ''} — {s.ok ? (s.info ?? '') : s.error}
+          {!s.ok && s.info ? <span className="block text-slate-500">Đang dùng dữ liệu lấy được trước đó: {s.info}</span> : null}
+        </p>
+      )}
+      {d?.link && <p className="text-xs text-slate-400 mt-1">Máy tự lấy lại mỗi {d.autoEveryH} giờ ({d.autoFromH}h–{d.autoToH}h) cho tháng này và tháng trước (nếu chưa duyệt). Có dữ liệu mới thì bảng đã tính sẽ tự tính lại; ô sửa tay giữ nguyên.</p>}
+      {showForm && !approved && (
+        <div className="mt-2 space-y-1.5">
+          <div className="flex gap-2">
+            <input className="input" value={url} placeholder="Dán link Google Sheet: https://docs.google.com/spreadsheets/d/…" onChange={e => setUrl(e.target.value)} />
+            <button className="btn-primary whitespace-nowrap" disabled={!!busy || !url.trim()} onClick={() => go('save')}>{busy === 'save' ? 'Đang lấy…' : 'Lưu & lấy dữ liệu'}</button>
+          </div>
+          <p className="text-xs text-slate-500">Trong Google Sheet: bấm <b>Chia sẻ</b> → "Quyền truy cập chung" chọn <b>Bất kỳ ai có đường liên kết</b> (Người xem) → <b>Sao chép đường liên kết</b> → dán vào đây. Link được lưu mã hóa; các tháng sau tự dùng tiếp link này.</p>
+        </div>
+      )}
+      {d?.off && !d.link && <p className="text-xs text-slate-500 mt-1">Đã ngừng lấy từ Google Sheet — dán link để lấy lại.</p>}
+      {msg && <div className="mt-2"><Alert kind={msg.kind}>{msg.t}</Alert></div>}
+      {st.error && <div className="mt-2"><Alert>{st.error}</Alert></div>}
     </div>
   )
 }
@@ -551,8 +644,8 @@ function RulesCard({ data, month, year, approved, reload, loading, rc }: { data:
   async function save(reset = false) {
     setMsg(null)
     try {
-      await api('/api/cham-cong', { method: 'PUT', body: { month, year, rules: reset ? {} : f } })
-      setMsg({ kind: 'ok', t: 'Đã lưu quy tắc của tháng này. Bấm "Tính lại" để áp dụng.' }); reload()
+      const r = await api<{ recalculated: boolean }>('/api/cham-cong', { method: 'PUT', body: { month, year, rules: reset ? {} : f } })
+      setMsg({ kind: 'ok', t: r.recalculated ? 'Đã lưu quy tắc và tự tính lại tháng này (ô sửa tay giữ nguyên).' : 'Đã lưu quy tắc của tháng này — khi tải file và tính công sẽ áp dụng.' }); reload()
     } catch (e: any) { setMsg({ kind: 'error', t: e.message }) }
   }
   return (
@@ -574,48 +667,64 @@ function RulesCard({ data, month, year, approved, reload, loading, rc }: { data:
           {msg && <Alert kind={msg.kind}>{msg.t}</Alert>}
           {!approved && <div className="flex gap-2"><button className="btn-primary" onClick={() => save()}>Lưu quy tắc</button><button className="btn-secondary" onClick={() => save(true)}><RotateCcw size={14} /> Về mặc định</button></div>}
           <p className="text-xs text-slate-500">Giải thích đầy đủ cách máy chấm: xem mục <b>Hướng dẫn chấm công</b> ở đầu trang.</p>
-          <RuleChangesBox rows={rc.data} reload={() => { rc.reload(); reload() }} />
+          <RuleChangesBox rows={rc.data} grid={data.grid} reload={() => { rc.reload(); reload() }} />
         </div>
       )}
     </div>
   )
 }
 
-// Quy tắc bổ sung có ngày bắt đầu hiệu lực — dùng chung mọi tháng (quy tắc cũ đang dùng giữ nguyên)
-function RuleChangesBox({ rows, reload }: { rows: RcRow[]; reload: () => void }) {
-  const blank = { fromDate: '', key: 'amLatest', value: '', note: '' }
+// Quy tắc bổ sung có ngày bắt đầu hiệu lực — dùng chung mọi tháng (quy tắc cũ đang dùng giữ nguyên).
+// Thêm / xóa → máy tự tính lại các tháng chịu ảnh hưởng.
+function RuleChangesBox({ rows, grid, reload }: { rows: RcRow[]; grid: GRow[]; reload: () => void }) {
+  const blank = { fromDate: '', key: 'amLatest', value: '', note: '', scopeT: 'all' as ScopeType, scopeV: '' }
   const [f, setF] = useState(blank)
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; t: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'error' | 'warn'; t: string } | null>(null)
   const def = RULE_CHANGE_KEYS.find(k => k.key === f.key)!
+  const groups = useMemo(() => [...new Set(grid.map(g => g.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')), [grid])
+  const provinces = useMemo(() => [...new Set(grid.map(g => g.province ?? '').filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi')), [grid])
+  const scopeDef = SCOPE_TYPES.find(x => x.t === f.scopeT)!
   async function add() {
     setMsg(null)
+    setBusy(true)
     try {
-      await api('/api/cham-cong/rules', { body: f })
-      setF({ ...blank, key: f.key }); setMsg({ kind: 'ok', t: 'Đã thêm quy tắc. Tháng nào chịu ảnh hưởng thì bấm "Tính lại" tháng đó.' }); reload()
-    } catch (e: any) { setMsg({ kind: 'error', t: e.message }) }
+      const r = await api<{ recalc: Recalc }>('/api/cham-cong/rules', { body: { fromDate: f.fromDate, key: f.key, value: def.kind === 'bool' ? f.value || 'true' : f.value, note: f.note, scope: makeScope(f.scopeT, f.scopeV) ?? '' } })
+      setF({ ...blank, key: f.key })
+      setMsg(f.key === 'note'
+        ? { kind: 'warn', t: 'Đã ghi lại. Loại quy tắc này máy chưa tự hiểu được — nhắn nội dung cho người lập trình để thêm vào máy (sau đó sẽ tự áp dụng). Trong lúc chờ, ô bị ảnh hưởng thì sửa tay.' }
+        : { kind: 'ok', t: 'Đã thêm quy tắc. ' + recalcText(r.recalc) })
+      reload()
+    } catch (e: any) { setMsg({ kind: 'error', t: e.message }) } finally { setBusy(false) }
   }
   async function del(r: RcRow) {
     if (!confirm(`Xóa quy tắc: ${describeChange(toChange(r))}?`)) return
-    try { await api(`/api/cham-cong/rules?id=${r.id}`, { method: 'DELETE' }); reload() } catch (e: any) { setMsg({ kind: 'error', t: e.message }) }
+    setBusy(true)
+    try {
+      const x = await api<{ recalc: Recalc }>(`/api/cham-cong/rules?id=${r.id}`, { method: 'DELETE' })
+      setMsg({ kind: 'ok', t: 'Đã xóa quy tắc. ' + (r.key === 'note' ? '' : recalcText(x.recalc)) })
+      reload()
+    } catch (e: any) { setMsg({ kind: 'error', t: e.message }) } finally { setBusy(false) }
   }
   return (
     <div className="border-t pt-3 mt-2">
       <p className="font-semibold text-brand-ink">Quy tắc bổ sung có ngày hiệu lực</p>
-      <p className="text-xs text-slate-500 mb-2">Khi có quy tắc mới / thay đổi: chọn ngày bắt đầu hiệu lực + nội dung. Máy áp dụng từ ngày đó về sau cho mọi tháng (không phải nhập lại mỗi tháng). Quy tắc đang dùng từ trước giữ nguyên.</p>
+      <p className="text-xs text-slate-500 mb-2">Khi có quy tắc mới / thay đổi: chọn ngày bắt đầu hiệu lực, loại quy tắc, áp dụng cho ai. Máy áp dụng từ ngày đó về sau cho mọi tháng và <b>tự tính lại ngay</b> các tháng chưa duyệt (ô đã sửa tay giữ nguyên). Quy tắc đang dùng từ trước giữ nguyên.</p>
       <table className="w-full text-sm mb-3">
-        <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Từ ngày</th><th>Quy tắc</th><th>Giá trị</th><th>Ghi chú</th><th>Người thêm</th><th /></tr></thead>
+        <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Từ ngày</th><th>Quy tắc</th><th>Giá trị</th><th>Áp dụng cho</th><th>Ghi chú</th><th>Người thêm</th><th /></tr></thead>
         <tbody>
           {rows.map(r => (
-            <tr key={r.id} className="border-t">
+            <tr key={r.id} className="border-t align-top">
               <td className="py-1.5 font-medium whitespace-nowrap">{r.fromDate.split('-').reverse().join('/')}</td>
-              <td>{RULE_CHANGE_KEYS.find(k => k.key === r.key)?.label ?? r.key}</td>
-              <td>{r.key === 'holiday' ? `${r.value || 1} ngày` : r.value}</td>
+              <td>{RULE_CHANGE_KEYS.find(k => k.key === r.key)?.label ?? r.key}{r.key === 'note' && <span className="badge-amber ml-1">máy chưa áp dụng</span>}</td>
+              <td>{r.key === 'note' ? '' : valueLabel(r)}</td>
+              <td className="text-xs">{scopeLabel(r.scope)}</td>
               <td className="text-slate-600">{r.note}</td>
               <td className="text-xs text-slate-400">{r.createdBy} · {new Date(r.createdAt).toLocaleDateString('vi-VN')}</td>
-              <td className="text-right"><button className="text-red-500 hover:text-red-700" title="Xóa" onClick={() => del(r)}><Trash2 size={14} /></button></td>
+              <td className="text-right"><button className="text-red-500 hover:text-red-700" title="Xóa" disabled={busy} onClick={() => del(r)}><Trash2 size={14} /></button></td>
             </tr>
           ))}
-          {!rows.length && <tr><td colSpan={6} className="py-2 text-slate-400">Chưa có quy tắc bổ sung.</td></tr>}
+          {!rows.length && <tr><td colSpan={7} className="py-2 text-slate-400">Chưa có quy tắc bổ sung.</td></tr>}
         </tbody>
       </table>
       <div className="grid md:grid-cols-12 gap-2 items-end">
@@ -623,11 +732,21 @@ function RuleChangesBox({ rows, reload }: { rows: RcRow[]; reload: () => void })
         <label className="md:col-span-4"><span className="label">Quy tắc</span>
           <select className="input" value={f.key} onChange={e => setF({ ...f, key: e.target.value, value: '' })}>{RULE_CHANGE_KEYS.map(k => <option key={k.key} value={k.key}>{k.label}</option>)}</select>
         </label>
-        <label className="md:col-span-2"><span className="label">{def.kind === 'days' ? 'Số ngày nghỉ' : 'Giá trị mới'}</span>
-          <input className="input" disabled={def.kind === 'text'} type={def.kind === 'time' ? 'time' : def.kind === 'text' ? 'text' : 'number'} value={f.value} placeholder={def.kind === 'days' ? '1' : ''} onChange={e => setF({ ...f, value: e.target.value })} />
+        <label className="md:col-span-2"><span className="label">{def.kind === 'days' ? 'Số ngày liền' : 'Giá trị mới'}</span>
+          {def.kind === 'bool'
+            ? <select className="input" value={f.value || 'true'} onChange={e => setF({ ...f, value: e.target.value })}><option value="true">Có</option><option value="false">Không</option></select>
+            : <input className="input" disabled={def.kind === 'text'} type={def.kind === 'time' ? 'time' : def.kind === 'text' ? 'text' : 'number'} value={f.value} placeholder={def.kind === 'days' ? '1' : ''} onChange={e => setF({ ...f, value: e.target.value })} />}
         </label>
-        <label className="md:col-span-3"><span className="label">Ghi chú{def.kind === 'text' ? ' (nội dung quy tắc) *' : ''}</span><input className="input" value={f.note} placeholder={def.kind === 'days' ? 'VD: Tết Nguyên đán' : def.kind === 'text' ? 'VD: Từ ngày này họp nhóm online được tính như họp tại VP' : 'Lý do / văn bản'} onChange={e => setF({ ...f, note: e.target.value })} /></label>
-        <button className="btn-primary md:col-span-1 justify-center" onClick={add}><Plus size={15} /> Thêm</button>
+        <label className="md:col-span-4"><span className="label">Áp dụng cho</span>
+          <span className="flex gap-2">
+            <select className="input !w-auto" value={f.scopeT} onChange={e => setF({ ...f, scopeT: e.target.value as ScopeType, scopeV: '' })}>{SCOPE_TYPES.map(x => <option key={x.t} value={x.t}>{x.label}</option>)}</select>
+            {f.scopeT !== 'all' && <input className="input" value={f.scopeV} placeholder={scopeDef.placeholder} list={f.scopeT === 'group' ? 'cc-groups' : f.scopeT === 'province' ? 'cc-provinces' : undefined} onChange={e => setF({ ...f, scopeV: e.target.value })} />}
+          </span>
+          <datalist id="cc-groups">{groups.map(g => <option key={g} value={g} />)}</datalist>
+          <datalist id="cc-provinces">{provinces.map(p => <option key={p} value={p} />)}</datalist>
+        </label>
+        <label className="md:col-span-10"><span className="label">Ghi chú{def.kind === 'text' ? ' (nội dung quy tắc) *' : ''}</span><input className="input" value={f.note} placeholder={def.kind === 'days' ? (f.key === 'holiday' ? 'VD: Tết Nguyên đán' : 'VD: Đào tạo sản phẩm mới') : def.kind === 'text' ? 'VD: Từ ngày này họp nhóm online được tính như họp tại VP' : 'Lý do / văn bản'} onChange={e => setF({ ...f, note: e.target.value })} /></label>
+        <button className="btn-primary md:col-span-2 justify-center" disabled={busy || (f.scopeT !== 'all' && !f.scopeV.trim())} onClick={add}><Plus size={15} /> {busy ? 'Đang tính lại…' : 'Thêm'}</button>
       </div>
       <p className="text-xs text-slate-400 mt-1">{def.hint}</p>
       {msg && <div className="mt-2"><Alert kind={msg.kind}>{msg.t}</Alert></div>}

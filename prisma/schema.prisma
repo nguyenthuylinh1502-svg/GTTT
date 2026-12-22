@@ -348,8 +348,9 @@ model CcFile {
 model CcRuleChange {
   id        Int      @id @default(autoincrement())
   fromDate  String   // YYYY-MM-DD: ngày bắt đầu hiệu lực
-  key       String   // amLatest | pmFrom | pmTo | minCallsDay | minCallsSat | minCallsSpecial | roleplayCalls | holiday | note
+  key       String   // amLatest | pmFrom | pmTo | minCalls… | roleplayCalls | minCallsAffectsWork | countExpired | vpnrNeedReason | newHireOfficeDays | holiday | meetingDay | note
   value     String   @default("")
+  scope     String?  // phạm vi: null = tất cả | "group:<nhóm>" | "province:<tỉnh>" | "emp:<mã NV, …>"
   note      String?
   createdBy String?
   createdAt DateTime @default(now())

@@ -2,7 +2,7 @@
 import { NextResponse } from 'next/server'
 import { handle, HttpError, requireUser } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
-import { assertEditable, buildGrid, monthYear, COLOR_OPTIONS, getPeriod, periodRules, SLOTS, SYMBOLS, type StoredResult } from '@/lib/chamcong/service'
+import { assertEditable, buildGrid, computePeriod, monthYear, COLOR_OPTIONS, getPeriod, periodRules, SLOTS, SYMBOLS, type StoredResult } from '@/lib/chamcong/service'
 import { DEFAULT_RULES } from '@/lib/chamcong/engine'
 
 export const dynamic = 'force-dynamic'
@@ -15,11 +15,13 @@ export const GET = handle(async (req: Request) => {
   const grid = p ? buildGrid(p) : []
   const lastFile = p?.files.reduce((m, f) => Math.max(m, +f.createdAt), 0) ?? 0
   const lastOv = p?.overrides.reduce((m, o) => Math.max(m, +o.updatedAt), 0) ?? 0
-  // Quy tắc bổ sung (có hiệu lực đến hết tháng) thêm sau lần tính gần nhất → cần tính lại
-  const lastRule = (await prisma.ccRuleChange.findFirst({ where: { fromDate: { lte: `${year}-${String(month).padStart(2, '0')}-31` } }, orderBy: { createdAt: 'desc' } }))?.createdAt
+  // Quy tắc bổ sung (có hiệu lực đến hết tháng) thêm sau lần tính gần nhất → cần tính lại.
+  // "Quy tắc khác" (máy không tự áp dụng) không làm đổi kết quả nên không tính vào.
+  const ruleWhere = { fromDate: { lte: `${year}-${String(month).padStart(2, '0')}-31` }, key: { not: 'note' } }
+  const lastRule = (await prisma.ccRuleChange.findFirst({ where: ruleWhere, orderBy: { createdAt: 'desc' } }))?.createdAt
   const res0 = p?.result ? (JSON.parse(p.result) as StoredResult) : null
-  const usedIds = (res0?.rulesUsed?.changes ?? []).map(c => c.id).sort().join(',')
-  const nowIds = (await prisma.ccRuleChange.findMany({ where: { fromDate: { lte: `${year}-${String(month).padStart(2, '0')}-31` } }, select: { id: true } })).map(r => r.id).sort().join(',')
+  const usedIds = (res0?.rulesUsed?.changes ?? []).filter(c => c.key !== 'note').map(c => c.id).sort().join(',')
+  const nowIds = (await prisma.ccRuleChange.findMany({ where: ruleWhere, select: { id: true } })).map(r => r.id).sort().join(',')
   return NextResponse.json({
     month, year,
     period: p ? { id: p.id, status: p.status, approvedAt: p.approvedAt, approvedBy: p.approvedBy, computedAt: p.computedAt, editedAt: lastOv || null } : null,
@@ -54,5 +56,11 @@ export const PUT = handle(async (req: Request) => {
     else if (Array.isArray(def)) clean[k] = (Array.isArray(v) ? v : String(v).split(/[,;\n]/)).map((x: unknown) => String(x).trim()).filter(Boolean)
   }
   await prisma.ccPeriod.update({ where: { id: p.id }, data: { rules: JSON.stringify(clean) } })
-  return NextResponse.json({ ok: true, rules: periodRules(JSON.stringify(clean)) })
+  // Đã có file đầu vào → tính lại luôn tháng này (giữ ô sửa tay)
+  let recalculated = false
+  if (await prisma.ccFile.count({ where: { periodId: p.id } })) {
+    await computePeriod(month, year)
+    recalculated = true
+  }
+  return NextResponse.json({ ok: true, recalculated, rules: periodRules(JSON.stringify(clean)) })
 })

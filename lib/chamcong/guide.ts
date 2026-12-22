@@ -1,6 +1,6 @@
 // Hướng dẫn chấm công GP: cách làm, máy lấy dữ liệu từ đâu, quy tắc đang dùng, cách kiểm tra lại.
 // Dùng chung cho trang web và sheet "Hướng dẫn" của file kiểm tra call — sửa ở đây là cả hai cùng đổi.
-import { RULE_CHANGE_LABEL, type RuleChange } from './ruleChanges'
+import { RULE_CHANGE_LABEL, parseScope, scopeLabel, valueLabel, type RuleChange } from './ruleChanges'
 
 export interface GuideSection { title: string; items: string[] }
 
@@ -8,12 +8,13 @@ type R = { amLatest: string; pmFrom: string; pmTo: string; minCallsDay: number; 
 
 const dmy = (ymd: string) => ymd.split('-').reverse().join('/')
 
-/** Mô tả 1 quy tắc bổ sung: "Từ 15/01/2027: Sáng: check trước = 09:00 (ghi chú)" */
+/** Mô tả 1 quy tắc bổ sung: "Từ 15/01/2027 (Tỉnh Hà Nội): Sáng: check trước = 09:00 — ghi chú" */
 export function describeChange(c: RuleChange): string {
-  const what = c.key === 'holiday' ? `${RULE_CHANGE_LABEL.holiday}: ${Number(c.value) > 1 ? `${c.value} ngày liền` : '1 ngày'}`
-    : c.key === 'note' ? 'Quy tắc khác (máy không tự áp dụng)'
-    : `${RULE_CHANGE_LABEL[c.key] ?? c.key} = ${c.value}`
-  return `Từ ${dmy(c.from)}: ${what}${c.note ? ` — ${c.note}` : ''}`
+  const what = c.key === 'holiday' || c.key === 'meetingDay' ? `${RULE_CHANGE_LABEL[c.key]}: ${Number(c.value) > 1 ? `${c.value} ngày liền` : '1 ngày'}`
+    : c.key === 'note' ? 'Quy tắc khác (máy chưa tự áp dụng — ô bị ảnh hưởng sửa tay)'
+    : `${RULE_CHANGE_LABEL[c.key] ?? c.key} = ${valueLabel(c)}`
+  const scope = parseScope(c.scope).t === 'all' ? '' : ` (${scopeLabel(c.scope)})`
+  return `Từ ${dmy(c.from)}${scope}: ${what}${c.note ? ` — ${c.note}` : ''}`
 }
 
 export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] {
@@ -22,7 +23,7 @@ export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] 
       title: 'Cách làm (4 bước)',
       items: [
         'Chọn tháng cần chấm.',
-        'Mục 1 — tải đủ file đầu vào (kéo thả, máy tự nhận loại file). Tải lại file mới cùng loại thì máy dùng bản mới.',
+        'Mục 1 — tải đủ file đầu vào (kéo thả, máy tự nhận loại file). Tải lại file mới cùng loại thì máy dùng bản mới. Call chi tiết: dán link Google Sheet 1 lần là đủ — máy tự lấy lại mỗi 3 giờ, bảng đã tính tự tính lại (bấm "Cập nhật ngay" nếu cần ngay).',
         'Bấm "Tính lại": máy chấm từng ô. Ô có dấu ⚠ là ô máy không chắc — cần người xem.',
         'Bấm vào ô để xem lý do và danh sách call trong ngày; sửa tay nếu cần (ghi lý do) → Duyệt → Xuất Excel. Xuất thêm "File kiểm tra call" để người khác đối chiếu.',
       ],
@@ -31,7 +32,7 @@ export function guideSections(r: R, changes: RuleChange[] = []): GuideSection[] 
       title: 'Máy lấy dữ liệu từ đâu',
       items: [
         'Call chi tiết (Báo cáo call nhân viên): mỗi dòng là 1 call — mã NV, giờ check in, tên tổ chức, trạng thái duyệt, ghi chú. Chỉ tính call "Đã duyệt".',
-        'Phân loại call: KH = khách hàng; VP = tên / mã tổ chức là văn phòng; NR = khách hàng nhà riêng; "Không tính" = ghi chú di chuyển / thể thao / bếp ăn.',
+        'Phân loại call: KH = khách hàng; VP = tên / mã tổ chức là văn phòng; NR = khách hàng nhà riêng; "Không tính" = ghi chú di chuyển / thể thao / bếp ăn. Khi có quy tắc "Call Khách hàng khai phá không tính": call ở tổ chức "Khách hàng khai phá" ghi "KH khai phá" và không tính (không xét giờ, không đếm số call).',
         'Call team / chấm công app (TCKH): nền sáng / chiều / nghỉ từng ngày và ngày lễ của nhóm.',
         'Đăng ký lịch làm việc: đơn nghỉ Đã duyệt / Đã chỉnh sửa — phép (P), việc riêng (R), không lương (Ro), ốm (Ô), thai sản (TS), nghỉ việc, đi học / công tác.',
         'Note nhân sự: nhân viên mới (ngày nhận việc), thử việc lại, thai sản, lên chính thức, nghỉ việc.',

@@ -14,7 +14,7 @@ export const KIND_LABEL: Record<FileKind, string> = {
 }
 
 export type CallKind = 'KH' | 'VP' | 'NR' | 'BO'
-export interface CallRec { code: string; name: string; at: Date; day: number; org: string; orgCode: string; task: string; note: string; status: string; kind: CallKind; why?: string }
+export interface CallRec { code: string; name: string; at: Date; day: number; org: string; orgCode: string; task: string; note: string; status: string; kind: CallKind; why?: string; prospect?: boolean /* tổ chức "Khách hàng khai phá" */ }
 export interface TeamRec { code: string; name: string; position: string; group: string; am: number[]; pm: number[]; off: number[]; holidays: number[]; noCall: boolean }
 export type Half = 'AM' | 'PM' | 'FULL'
 export interface LeaveRec { id: string; code: string; name: string; group: string; type: string; day: number; half: Half; status: string; reason: string }
@@ -76,7 +76,23 @@ export function classifyCall(org: string, orgCode: string, note: string, task: s
   return { kind: 'KH' }
 }
 
+/** Call ở tổ chức "Khách hàng khai phá" (tìm khách mới) — có quy tắc riêng (excludeProspect) */
+export const isProspectOrg = (org: string) => /khai pha/.test(norm(org))
+
+/** Đọc call chi tiết của 1 tháng */
 export function parseCallDetail(buf: Buffer, month: number, year: number): CallRec[] {
+  return parseCallDetailAll(buf).filter(c => c.at.getMonth() + 1 === month && c.at.getFullYear() === year)
+}
+
+/** Số call theo tháng có trong file ("2026-12" → 1234) — để báo khi sheet không có tháng cần lấy */
+export function callMonths(buf: Buffer): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const c of parseCallDetailAll(buf)) { const k = `${c.at.getFullYear()}-${String(c.at.getMonth() + 1).padStart(2, '0')}`; out[k] = (out[k] ?? 0) + 1 }
+  return out
+}
+
+/** Đọc mọi call trong file (mọi tháng) */
+export function parseCallDetailAll(buf: Buffer): CallRec[] {
   const wb = readBook(buf)
   const out: CallRec[] = []
   for (const n of wb.SheetNames) {
@@ -98,13 +114,13 @@ export function parseCallDetail(buf: Buffer, month: number, year: number): CallR
     for (const r of rs.slice(h + 1)) {
       const code = empCode(r[c.code])
       const at = parseDate(r[c.at])
-      if (!code || !at || at.getMonth() + 1 !== month || at.getFullYear() !== year) continue
+      if (!code || !at) continue
       const org = str(r[c.org]), orgCode = str(c.orgCode >= 0 ? r[c.orgCode] : ''), note = str(c.note >= 0 ? r[c.note] : ''), task = str(c.task >= 0 ? r[c.task] : '')
       const cls = classifyCall(org, orgCode, note, task)
       // File có cột "Loại call" ghi sẵn → dùng cột đó (trừ call không tính: di chuyển / thể thao / bếp ăn)
       const lk = c.kind >= 0 ? norm(r[c.kind]) : ''
       if (cls.kind !== 'BO' && lk) cls.kind = /^van phong/.test(lk) ? 'VP' : /^nha rieng/.test(lk) ? 'NR' : /^khach hang/.test(lk) ? 'KH' : cls.kind
-      out.push({ code, name: str(r[c.name]), at, day: at.getDate(), org, orgCode, task, note, status: str(r[c.status]), ...cls })
+      out.push({ code, name: str(r[c.name]), at, day: at.getDate(), org, orgCode, task, note, status: str(r[c.status]), ...cls, ...(isProspectOrg(org) ? { prospect: true } : {}) })
     }
   }
   return out
