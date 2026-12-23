@@ -5,6 +5,7 @@ import { DEFAULT_RULES, type CallCheck } from './engine'
 import { KIND_LABEL, type FileKind } from './parsers'
 import { guideSections } from './guide'
 import type { GridRow, StoredResult } from './service'
+import { RG_LABEL } from './reasons'
 
 const THU = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7']
 const KIND_NAME: Record<string, string> = { KH: 'KH', VP: 'VP', NR: 'Nhà riêng', BO: 'Không tính' }
@@ -84,17 +85,19 @@ export function buildCallCheckXlsx(res: StoredResult, grid: GridRow[], files: { 
   XLSX.utils.book_append_sheet(wb, pivot(o => o.all), 'Số call')
 
   // 5. Công theo ngày
-  const cd: (string | number | null)[][] = [['Mã NV', 'Tên nhân viên', 'Ngày', 'Thứ', 'Call team', 'Call tính công', 'Sáng: call đầu', 'Chiều: call đầu', 'Máy chấm', 'Ô sau sửa tay', 'Sửa tay', 'Lý do sửa', 'Máy chấm vì sao']]
+  const cd: (string | number | null)[][] = [['Mã NV', 'Tên nhân viên', 'Ngày', 'Thứ', 'Call team', 'Call tính công', 'Sáng: call đầu', 'Chiều: call đầu', 'Máy chấm', 'Lý do sáng', 'Lý do chiều', 'Ô sau sửa tay', 'Sửa tay', 'Lý do sửa', 'Máy chấm vì sao']]
   for (const e of res.employees) {
     const gr = gridBy.get(e.emp.code)
     for (let d = 1; d <= N; d++) {
       const c = e.days[d - 1]
       if (!c) continue
       const gd = gr?.days[d - 1]
-      cd.push([e.emp.code, e.emp.name, `${String(d).padStart(2, '0')}/${String(month).padStart(2, '0')}`, THU[new Date(year, month - 1, d).getDay()], c.team ?? '', c.calls ?? 0, c.am?.first ?? '', c.pm?.first ?? '', c.v, gd?.v ?? c.v, gd?.edited ? 'Có' : '', gd?.edited ? gd.reason ?? '' : '', c.why.join(' ; ')])
+      const sat = /\/2$/.test(c.v) // thứ 7: chỉ buổi sáng
+      cd.push([e.emp.code, e.emp.name, `${String(d).padStart(2, '0')}/${String(month).padStart(2, '0')}`, THU[new Date(year, month - 1, d).getDay()], c.team ?? '', c.calls ?? 0, c.am?.first ?? '', c.pm?.first ?? '', c.v,
+        c.rg?.am ? RG_LABEL[c.rg.am] : sat && c.rg?.pm ? RG_LABEL[c.rg.pm] : '', !sat && c.rg?.pm ? RG_LABEL[c.rg.pm] : '', gd?.v ?? c.v, gd?.edited ? 'Có' : '', gd?.edited ? gd.reason ?? '' : '', c.why.join(' ; ')])
     }
   }
-  XLSX.utils.book_append_sheet(wb, sheet(cd, [9, 24, 7, 7, 10, 8, 9, 9, 9, 10, 7, 30, 120]), 'Công theo ngày')
+  XLSX.utils.book_append_sheet(wb, sheet(cd, [9, 24, 7, 7, 10, 8, 9, 9, 9, 20, 20, 10, 7, 30, 120]), 'Công theo ngày')
 
   return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer
 }

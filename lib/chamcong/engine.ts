@@ -4,6 +4,7 @@
 import { groupKey, isApprovedStatus, isExpiredStatus, isInternCode, isPendingStatus, type CallRec, type Half, type LeaveRec, type Meeting, type NoteData, type PrevSheet, type Roleplay, type RosterRec, type TeamRec, type Training } from './parsers'
 import { hm, minutes, norm } from './xl'
 import { appliesTo, ruleDays, rulesForDay, type RuleChange } from './ruleChanges'
+import type { CellReasons, DropGroup, ReasonGroup } from './reasons'
 
 export const DEFAULT_RULES = {
   minCallsDay: 12, // tối thiểu call KH / ngày
@@ -63,6 +64,7 @@ export interface DayCell {
   pm?: { n: number; first?: string }
   calls: number // số call tính công trong ngày (gồm roleplay quy đổi)
   team?: string // call team ghi gì
+  rg?: CellReasons // nhóm lý do của buổi bị Ro (Không có call / Sai giờ check / Call không được tính / Nghỉ / Khác)
 }
 
 /** Đánh giá từng call: giờ, nơi check, loại gốc (KH/VP/NR/BO), trạng thái duyệt, loại call (như cột "Loại call" khi chấm tay),
@@ -200,7 +202,7 @@ function leaveSymbol(l: LeaveRec, emp: EmpInfo): { sym: string; work?: boolean }
 
 const join = (a: string, b: string) => (a === b ? a : canonical(`${a}/${b}`))
 
-export interface Dropped { code: string; name: string; reason: string }
+export interface Dropped { code: string; name: string; group: DropGroup; reason: string }
 
 export function calculate(inp: EngineInput): EmpResult[] { return calculateWithInfo(inp).results }
 
@@ -246,6 +248,10 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
   const prevBy = new Map((inp.prev?.employees ?? []).map(e => [e.code, e]))
   const samePeriod = !!inp.prev && inp.prev.month === month && inp.prev.year === year
   const dropped: Dropped[] = []
+  // Thực tập sinh (mã TTS…) không chấm — liệt kê ở "Không đưa vào bảng" (nhóm Thực tập sinh)
+  const interns = new Map<string, string>()
+  for (const x of [...inp.calls, ...inp.team, ...(inp.prev?.employees ?? []), ...inp.roster]) if (isInternCode(x.code) && !interns.get(x.code)) interns.set(x.code, x.name || '')
+  for (const [code, name] of interns) dropped.push({ code, name: name || code, group: 'Thực tập sinh (mã TTS)', reason: 'mã NV bắt đầu TTS' })
   const meetBy = new Map<string, Half>()
   for (const m of inp.meetings) {
     const k = `${m.key}-${m.day}`
@@ -270,18 +276,18 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
     if (pv && !samePeriod && !teamWorked && !callDays.size && !hasLeave.has(emp.code) && emp.maternityFrom == null && !emp.startDay) {
       const pd = new Date(inp.prev!.year, inp.prev!.month - 1, 1)
       const work = pv.days.map((v, i) => ({ v, dow: new Date(pd.getFullYear(), pd.getMonth(), i + 1).getDay(), ok: i < daysInMonth(pd.getMonth() + 1, pd.getFullYear()) })).filter(x => x.ok && x.dow !== 0)
-      if (work.slice(-5).every(x => !x.v)) { dropped.push({ code: emp.code, name: emp.name, reason: 'cuối tháng trước đã để trống, tháng này không có call / call team / đơn' }); continue }
+      if (work.slice(-5).every(x => !x.v)) { dropped.push({ code: emp.code, name: emp.name, group: 'Đã nghỉ việc', reason: 'cuối tháng trước đã để trống, tháng này không có call / call team / đơn' }); continue }
     }
     // Nghỉ việc trong tháng mà trước ngày nghỉ không có call đã duyệt / call team / đơn nào → bỏ khỏi bảng
     const quitLeave = Math.min(...(inp.leaves.filter(l => l.code === emp.code && /^nghi viec$/.test(norm(l.type)) && LEAVE_OK.test(norm(l.status))).map(l => l.day)), 99)
     const quitAt = Math.min(emp.endDay || 99, quitLeave)
     if (quitAt < 99 && !teamWorked && emp.maternityFrom == null && ![...callDays].some(d => d < quitAt && okDay(d))
       && !inp.leaves.some(l => l.code === emp.code && l.day < quitAt && !/^nghi viec$/.test(norm(l.type)))) {
-      dropped.push({ code: emp.code, name: emp.name, reason: `nghỉ việc ${quitAt}/${month}, trước đó trong tháng không có call / call team / đơn` }); continue
+      dropped.push({ code: emp.code, name: emp.name, group: 'Đã nghỉ việc', reason: `nghỉ việc ${quitAt}/${month}, trước đó trong tháng không có call / call team / đơn` }); continue
     }
     // Không có call nào trong tháng (mọi trạng thái), không có đơn, không thai sản, call team không ghi ngày làm → không đưa vào bảng (user chốt 22/12/2026)
     if (!teamWorked && !callDays.size && !hasLeave.has(emp.code) && emp.maternityFrom == null) {
-      dropped.push({ code: emp.code, name: emp.name, reason: inp.dataUntil != null ? `chưa có call nào tới ngày ${inp.dataUntil}/${month}` : team ? 'không có call, call team ghi "chưa thực hiện call"' : 'tháng này không có call nào' }); continue
+      dropped.push({ code: emp.code, name: emp.name, group: 'Không có call', reason: inp.dataUntil != null ? `chưa có call nào tới ngày ${inp.dataUntil}/${month}` : team ? 'không có call, call team ghi "chưa thực hiện call"' : 'tháng này không có call nào' }); continue
     }
     // NV mới: note ghi ngày nhận việc nhưng ngày đó chưa có call nào → tính từ ngày đầu có call
     let startDay = emp.startDay
@@ -350,7 +356,7 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
         if (!all.length) return
         ;(checks[emp.code] ??= {})[d] = all.map(c => {
           const k = kindOf(c), st = okStatus(c.status, rules)
-          const why = dayWhy ?? (!st ? `${c.status || 'Chưa duyệt'} — không tính` : k.why ?? '')
+          const why = dayWhy ?? (!st ? (isExpiredStatus(c.status) ? `Quá hạn duyệt ("${c.status}") — không tính` : `Bị hủy / chưa duyệt ("${c.status || 'trống'}") — không tính`) : k.why ?? '')
           return [hm(c.at), c.org.slice(0, 60), c.kind, c.status, k.t, inTime(c) ? 1 : 0, st && counts(c) && !dayWhy ? 1 : 0, why]
         })
       }
@@ -365,7 +371,7 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       // 2. Ngày lễ (không phải CN)
       const onTS = emp.maternityFrom != null && d >= emp.maternityFrom && !(backDay && d >= backDay) && !okDay(d)
       if (onTS) { record('Thai sản'); why.push('Thai sản'); days.push(cell('TS' + half)); continue }
-      if (empHolidays.has(d)) { record('Ngày nghỉ lễ'); why.push('Ngày nghỉ lễ'); days.push(cell(emp.leaveEligible ? 'L' + half : 'Ro' + half)); continue }
+      if (empHolidays.has(d)) { record('Ngày nghỉ lễ'); why.push(emp.leaveEligible ? 'Ngày nghỉ lễ' : 'Ngày nghỉ lễ — thử việc không hưởng lễ nên tính Ro'); days.push(emp.leaveEligible ? cell('L' + half) : cell('Ro' + half, { rg: sat ? { am: 'leave' } : { am: 'leave', pm: 'leave' } })); continue }
 
       const calls = callsOf(d)
       const rejected = (allBy.get(`${emp.code}-${d}`) ?? []).filter(c => !okStatus(c.status, rules)).length
@@ -416,13 +422,19 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
       const expCalls = inp.calls.filter(c => c.code === emp.code && c.day === d && isExpiredStatus(c.status)), expiredAll = expCalls.length
       const expLabel = expCalls.length && expCalls.every(c => /duyet cham/.test(norm(c.status))) ? 'Duyệt chậm-Hủy' : 'Hết hạn duyệt'
       const expired = rules.countExpired ? expiredAll : 0
-      if (rejected - (rules.countExpired ? 0 : expiredAll) > 0) why.push(`${rejected - (rules.countExpired ? 0 : expiredAll)} call bị hủy (không tính)`)
+      // Call không được tính — gom về 1 dòng theo loại: bị hủy · quá hạn duyệt · khách hàng khai phá · di chuyển / thể thao / bếp ăn
+      const nProspect = calls.filter(prospectOut).length
+      const nHuy = rejected - (rules.countExpired ? 0 : expiredAll)
+      const outParts = [
+        nHuy > 0 ? `${nHuy} bị hủy` : '',
+        expiredAll && !rules.countExpired ? `${expiredAll} quá hạn duyệt ("${expLabel}")` : '',
+        nProspect ? `${nProspect} khách hàng khai phá` : '',
+        ignored - nProspect > 0 ? `${ignored - nProspect} ${rules.vpnrNeedReason ? 'di chuyển / thể thao / bếp ăn / VP, nhà riêng không lý do' : 'di chuyển / thể thao / bếp ăn'}` : '',
+      ].filter(Boolean)
+      if (outParts.length) why.push(`Call không được tính: ${outParts.join(' · ')}`)
       if (expiredAll) why.push(rules.countExpired ? `${expiredAll} call ${expLabel.toLowerCase()} (vẫn tính)` : `⚠ ${expiredAll} call "${expLabel}" chưa tính — nếu quản lý đã duyệt ngoài thì sửa tay ô này`)
       const nPending = valid.filter(c => isPendingStatus(c.status)).length
       if (nPending) why.push(`${nPending} call "Đã hoàn thành" — QL chưa đánh giá, đang tạm tính`)
-      const nProspect = calls.filter(prospectOut).length
-      if (nProspect) why.push(`${nProspect} call "Khách hàng khai phá" — không tính`)
-      if (ignored - nProspect > 0) why.push(`${ignored - nProspect} call không tính (${rules.vpnrNeedReason ? 'di chuyển / thể thao / bếp ăn / VP, nhà riêng không lý do' : 'di chuyển / thể thao / bếp ăn'})`)
       if (roles) why.push(`Roleplay ${roles} lần = +${roles * rules.roleplayCalls} call`)
       if (meetRule) why.push(`Ngày họp / đào tạo chung (quy tắc bổ sung) — chỉ cần ${rules.minCallsSpecial} call (vẫn xét giờ check)`)
       else if (meeting) why.push(`Họp nhóm ${meeting === 'AM' ? 'buổi sáng' : meeting === 'PM' ? 'buổi chiều' : 'cả ngày'} — chỉ cần ${rules.minCallsSpecial} call`)
@@ -493,19 +505,29 @@ export function calculateWithInfo(inp: EngineInput): { results: EmpResult[]; dro
         }
       }
 
-      let v: string
-      if (sat) {
-        v = (amLeave ? (amLeave.work ? 'x' : amLeave.sym) : amOk ? 'x' : 'Ro') + '/2'
-      } else {
-        const a = amLeave ? (amLeave.work ? 'x' : amLeave.sym) : amOk ? 'x' : 'Ro'
-        const p = pmLeave ? (pmLeave.work ? 'x' : pmLeave.sym) : pmOk ? 'x' : 'Ro'
-        v = join(a, p)
-      }
+      const symA = amLeave ? (amLeave.work ? 'x' : amLeave.sym) : amOk ? 'x' : 'Ro'
+      const symP = pmLeave ? (pmLeave.work ? 'x' : pmLeave.sym) : pmOk ? 'x' : 'Ro'
+      const v = sat ? symA + '/2' : join(symA, symP)
       if (workLeave) why.unshift(v.includes('Ro') ? `⚠ ${workLeave} — máy xét theo call team + call; nếu đúng đi học / công tác thì sửa tay` : `${workLeave} — đã đủ công theo call`)
-      days.push(cell(v, { am, pm, calls: nCalls }))
+      // Nhóm lý do của buổi bị Ro (xét lần lượt: nghỉ → đào tạo T7 không đạt → không có call → call không được tính → sai giờ → call team ghi nghỉ → khác)
+      const halfGroup = (isAm: boolean): ReasonGroup => {
+        if (isAm ? amLeave : pmLeave) return 'leave'
+        if (isAm && sat && training && /khong dat/.test(norm(training.result))) return 'other'
+        const any = (allBy.get(`${emp.code}-${d}`) ?? []).some(c => (minutes(c.at) < 12 * 60) === isAm)
+        if (!any) return 'nocall'
+        const ok = isAm ? amCalls : pmCalls // call được tính (trạng thái + loại)
+        if (!ok.length) return 'notcount'
+        if (!(isAm ? ok.some(c => hmMin(c) <= amLatest) : ok.some(c => hmMin(c) >= pmFrom && hmMin(c) <= pmTo))) return 'time'
+        if (rules.baseOnTeam && team && !team.noCall && (team.off.includes(d) || (isAm ? team.pm.includes(d) : team.am.includes(d)))) return 'leave'
+        return 'other'
+      }
+      const rg: CellReasons = {}
+      if (symA === 'Ro') rg.am = halfGroup(true)
+      if (!sat && symP === 'Ro') rg.pm = halfGroup(false)
+      days.push(cell(v, { am, pm, calls: nCalls, ...(rg.am || rg.pm ? { rg } : {}) }))
     }
     // Cả tháng đều chưa vào làm / đã nghỉ → bỏ khỏi bảng
-    if (days.every(c => !c || (c.v === '' && c.color === COLORS.GRAY))) { dropped.push({ code: emp.code, name: emp.name, reason: 'đã nghỉ việc trước ngày làm việc đầu tháng' }); continue }
+    if (days.every(c => !c || (c.v === '' && c.color === COLORS.GRAY))) { dropped.push({ code: emp.code, name: emp.name, group: 'Đã nghỉ việc', reason: 'đã nghỉ việc trước ngày làm việc đầu tháng' }); continue }
     results.push({ emp, days })
   }
   return { results, dropped, checks }

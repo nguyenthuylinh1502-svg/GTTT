@@ -5,6 +5,7 @@ import { HttpError } from '@/lib/auth'
 import * as P from './parsers'
 import { calculateWithInfo, daysInMonth, DEFAULT_RULES, summarize, type CallCheck, type DayCell, type EmpInfo, type EngineInput, type Rules } from './engine'
 import type { RuleChange } from './ruleChanges'
+import { DROP_GROUPS, reasonLine, type CellReasons } from './reasons'
 import { hm } from './xl'
 
 export type FileKind = P.FileKind
@@ -206,8 +207,6 @@ async function loadInput(periodId: number, month: number, year: number, rules: R
   if (!inp.calls.length) warnings.push('Chưa có call chi tiết')
   if (!inp.team.length) warnings.push('Bảng SƠ BỘ: chưa có file call team — máy xét theo call chi tiết (giờ check sáng / chiều, số call). Tải thêm call team, nghỉ phép, KQ GP, thông tin nhân sự để chặt hơn (nghỉ phép, họp nhóm, lễ của nhóm, NV mới…)')
   if (!inp.prev && !inp.roster.length && inp.calls.length) warnings.push('Danh sách NV lấy theo người có call (chưa có bảng tháng trước / thông tin nhân sự) — tình trạng tạm coi là Chính thức, phép tồn = 0')
-  const interns = new Set([...inp.calls.map(c => c.code), ...inp.team.map(t => t.code), ...(inp.prev?.employees ?? []).map(e => e.code), ...inp.roster.map(r => r.code)].filter(P.isInternCode))
-  if (interns.size) warnings.push(`Không chấm ${interns.size} thực tập sinh (mã NV bắt đầu TTS)`)
   // Tháng đang chạy: chỉ chấm tới ngày đã có call (ngày chưa tới / sheet chưa cập nhật để trống — không chấm Ro)
   const now = vnToday()
   if (now.y === year && now.m === month) {
@@ -245,7 +244,16 @@ export async function computePeriod(month: number, year: number) {
   const rules = periodRules(p.rules)
   const { input, warnings, prevSource } = await loadInput(p.id, month, year, rules)
   const { results: res, dropped, checks } = calculateWithInfo(input)
-  if (dropped.length) warnings.push(`Không đưa vào bảng ${dropped.length} NV: ${dropped.map(d => `${d.name} (${d.reason})`).join('; ')}`)
+  if (dropped.length) {
+    // Gom theo nhóm: Không có call · Thực tập sinh · Đã nghỉ việc
+    const parts = DROP_GROUPS.map(g => {
+      const ds = dropped.filter(d => d.group === g)
+      if (!ds.length) return ''
+      const when = g === 'Không có call' && ds.every(d => d.reason === ds[0].reason) ? ` — ${ds[0].reason}` : ''
+      return `${g} (${ds.length}${when}): ${ds.map(d => (g === 'Đã nghỉ việc' || (g === 'Không có call' && !when)) ? `${d.name} (${d.reason})` : d.name).join(', ')}`
+    }).filter(Boolean)
+    warnings.push(`Không đưa vào bảng ${dropped.length} NV — ${parts.join(' · ')}`)
+  }
   const codes = new Set(res.map(r => r.emp.code))
   const calls: StoredResult['calls'] = Object.fromEntries(Object.entries(checks).filter(([code]) => codes.has(code)))
   const stored: StoredResult = {
@@ -302,14 +310,17 @@ export const COLOR_OPTIONS: { v: string; label: string }[] = [
   { v: '808080', label: 'Chưa vào làm / đã nghỉ (xám)' },
 ]
 
-export interface GridDay { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; why?: string[]; note?: string }
+export interface GridDay { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; why?: string[]; note?: string; rg?: CellReasons /* nhóm lý do buổi Ro (theo máy) */ }
 
 // Dòng lý do đưa vào comment (bỏ các dòng chỉ mang tính thông tin)
-const SHOW = /^(Call team|Sáng |Chiều |Không đủ|Đào tạo|Đơn |Điểm danh|Thai sản|Ngày nghỉ lễ|⚠|\d+ call bị hủy|\d+ call "Khách hàng khai phá"|Không có trong file call team|Chưa vào làm|Đã nghỉ việc|Đơn nghỉ việc)/
+const SHOW = /^(Call team|Sáng |Chiều |Không đủ|Đào tạo|Đơn |Điểm danh|Thai sản|Ngày nghỉ lễ|⚠|Call không được tính|\d+ call bị hủy|\d+ call "Khách hàng khai phá"|Không có trong file call team|Chưa vào làm|Đã nghỉ việc|Đơn nghỉ việc)/
 
 /** Lý do ngắn gọn của 1 ô (giống comment người chấm hay ghi: "sáng k có call", "k có call 13-15h"...) */
 export function cellReason(c: GridDay): string {
   const lines: string[] = []
+  // Dòng đầu: nhóm lý do lớn (máy) — chỉ khi ô máy tính có Ro
+  const head = c.auto.includes('Ro') ? reasonLine(c.rg, c.auto) : ''
+  if (head) lines.push(head)
   if (c.edited) lines.push(`Sửa tay: máy ${c.auto || '∅'} → ${c.v || '∅'}${c.reason ? ' — ' + c.reason : ''}`)
   for (const w of c.why ?? []) if (SHOW.test(w)) lines.push(w.replace(/ — nếu quản lý.*$/, '').replace(/^⚠ /, ''))
   const cnt = (c.why ?? []).find(w => /^\d+ call \(sáng/.test(w))
@@ -350,7 +361,7 @@ export function buildGrid(p: PeriodWithOv, withWhy = false): GridRow[] {
       const g: GridDay = {
         v: ev ? ev.value : c.v, auto: c.v, color: ec ? ec.value : c.color ?? '', autoColor: c.color ?? '',
         edited: !!ev || !!ec, reason: ev?.reason ?? ec?.reason ?? undefined,
-        flag: !ev && c.why.some(w => w.startsWith('⚠')), calls: c.calls, team: c.team, why: c.why,
+        flag: !ev && c.why.some(w => w.startsWith('⚠')), calls: c.calls, team: c.team, why: c.why, ...(c.rg ? { rg: c.rg } : {}),
       }
       if (needsNote(g)) g.note = cellReason(g) // lý do ngắn (hiện khi rê chuột / comment Excel)
       if (!withWhy) delete g.why

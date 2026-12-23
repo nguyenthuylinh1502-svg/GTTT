@@ -4,6 +4,7 @@
 import PizZip from 'pizzip'
 import * as XLSX from 'xlsx'
 import { cellReason, exportNote, type GridDay, type GridRow } from './service'
+import { RG_LABEL } from './reasons'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 export function colName(i: number): string {
@@ -240,25 +241,29 @@ export function buildAttendanceXlsx(grid: GridRow[], month: number, year: number
 
   // Sheet 2 "Lý do": mọi ô không đủ công / đã sửa tay / có call hết hạn duyệt
   const dRows: string[] = []
-  const head = ['Mã NV', 'Tên NV', 'Nhóm', 'Ngày', 'Thứ', 'Ký hiệu', 'Máy tính', 'Sửa tay', 'Lý do']
+  const head = ['Mã NV', 'Tên NV', 'Nhóm', 'Ngày', 'Thứ', 'Ký hiệu', 'Máy tính', 'Sửa tay', 'Lý do sáng', 'Lý do chiều', 'Chi tiết']
   const dc = (ci: number, rr: number) => `${colName(ci)}${rr}`
   const istr = (ref: string, v: string, st: number) => `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`
   dRows.push(`<row r="1">${head.map((h, ci) => istr(dc(ci, 1), h, S.head)).join('')}</row>`)
   detail.forEach((x, k) => {
     const rr = k + 2
     const wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(year, month - 1, x.d).getDay()]
-    const vals = [x.code, x.name, x.group, `${String(x.d).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`, wd, x.c.v || '∅', x.c.auto || '∅', x.c.edited ? 'Có' : '', x.text]
-    dRows.push(`<row r="${rr}">${vals.map((v, ci) => istr(dc(ci, rr), v, ci === 8 ? S.note : ci <= 2 ? S.name : S.day)).join('')}</row>`)
+    // Nhóm lý do lớn của buổi bị Ro (máy): Không có call / Sai giờ check / Call không được tính / Nghỉ / Khác
+    const rg = x.c.auto.includes('Ro') ? x.c.rg : undefined
+    const sat = /\/2$/.test(x.c.auto)
+    const rgAm = rg?.am ? RG_LABEL[rg.am] : sat && rg?.pm ? RG_LABEL[rg.pm] : '', rgPm = !sat && rg?.pm ? RG_LABEL[rg.pm] : ''
+    const vals = [x.code, x.name, x.group, `${String(x.d).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`, wd, x.c.v || '∅', x.c.auto || '∅', x.c.edited ? 'Có' : '', rgAm, rgPm, x.text.split('\n').filter(l => !/^Lý do: /.test(l)).join('\n')]
+    dRows.push(`<row r="${rr}">${vals.map((v, ci) => istr(dc(ci, rr), v, ci === 10 ? S.note : ci <= 2 ? S.name : S.day)).join('')}</row>`)
   })
   const lastD = detail.length + 1
   const sheet2 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<dimension ref="A1:I${lastD}"/>
+<dimension ref="A1:K${lastD}"/>
 <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="18"/>
-<cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="26" customWidth="1"/><col min="3" max="3" width="30" customWidth="1"/><col min="4" max="4" width="12" customWidth="1"/><col min="5" max="5" width="6" customWidth="1"/><col min="6" max="7" width="9" customWidth="1"/><col min="8" max="8" width="8" customWidth="1"/><col min="9" max="9" width="80" customWidth="1"/></cols>
+<cols><col min="1" max="1" width="10" customWidth="1"/><col min="2" max="2" width="26" customWidth="1"/><col min="3" max="3" width="30" customWidth="1"/><col min="4" max="4" width="12" customWidth="1"/><col min="5" max="5" width="6" customWidth="1"/><col min="6" max="7" width="9" customWidth="1"/><col min="8" max="8" width="8" customWidth="1"/><col min="9" max="10" width="20" customWidth="1"/><col min="11" max="11" width="80" customWidth="1"/></cols>
 <sheetData>${dRows.join('')}</sheetData>
-<autoFilter ref="A1:I${lastD}"/>
+<autoFilter ref="A1:K${lastD}"/>
 <pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>
 <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`
@@ -285,7 +290,7 @@ ${notes.map((n, k) => {
   zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`)
   zip.file('xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="${s1}" sheetId="1" r:id="rId1"/><sheet name="Lý do" sheetId="2" r:id="rId3"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">'Lý do'!$A$1:$I$${lastD}</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">'${s1}'!$A$1:$AZ$${r}</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`)
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="${s1}" sheetId="1" r:id="rId1"/><sheet name="Lý do" sheetId="2" r:id="rId3"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="1" hidden="1">'Lý do'!$A$1:$K$${lastD}</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">'${s1}'!$A$1:$AZ$${r}</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`)
   zip.file('xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`)
   zip.file('xl/styles.xml', STYLES)

@@ -6,10 +6,11 @@ import { api, useApi, PageHeader, CardHead, Alert, Empty, Modal, MonthPicker, St
 import { guideSections, describeChange } from '@/lib/chamcong/guide'
 import { RULE_CHANGE_KEYS, SCOPE_TYPES, makeScope, scopeLabel, valueLabel, type RuleChange, type ScopeType } from '@/lib/chamcong/ruleChanges'
 import MailCard, { isOpenFb, ackOf, type FbRow } from './MailCard'
+import { REASON_GROUPS, cellGroups, reasonLine, type CellReasons, type ReasonGroup } from '@/lib/chamcong/reasons'
 
 type Slot = { kind: string; label: string; hint: string; required?: boolean }
 type FileRow = { id: number; kind: string; fileName: string; size: number; info: string | null; uploadedBy: string | null; createdAt: string }
-type GDay = { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; note?: string }
+type GDay = { v: string; auto: string; color: string; autoColor: string; edited: boolean; reason?: string; flag?: boolean; calls: number; team?: string; note?: string; rg?: CellReasons }
 type Sum = { X: number; P: number; ONL: number; CL: number; Ro: number; R: number; L: number; T: number; CT: number; TS: number; O: number; TG: number; Tong: number; unknown: string[] }
 type GRow = { code: string; name: string; group: string; province?: string; position: string; isManager: boolean; status: string; autoStatus: string; days: (GDay | null)[]; sum: Sum; phepThang: number; phepTonTruoc: number; phepTong: number; phepTonSau: number; note: string; edited: string[]; hidden: boolean }
 type Rules = Record<string, any>
@@ -436,20 +437,34 @@ function SheetBox({ month, year, approved, onChanged }: { month: number; year: n
 function GridCard({ data, month, year, N, approved, reload, loading, fbDays, acks, jump, onJumpDone }: { data: Data; month: number; year: number; N: number; approved: boolean; reload: () => void; loading: boolean; fbDays: Record<string, Record<number, FbRow[]>>; acks: Record<string, FbRow>; jump: { code: string; day: number } | null; onJumpDone: () => void }) {
   const [search, setSearch] = useState('')
   const [group, setGroup] = useState('')
-  const [filter, setFilter] = useState<'all' | 'edited' | 'flag'>('all')
+  const [filter, setFilter] = useState<string>('all') // all | edited | flag | rg:<nhóm lý do>
   const [brush, setBrush] = useState<{ v?: string; color?: string; reset?: boolean } | null>(null)
   const [cell, setCell] = useState<{ row: GRow; day: number } | null>(null)
   const [emp, setEmp] = useState<GRow | null>(null)
   const [err, setErr] = useState('')
   const groups = useMemo(() => [...new Set(data.grid.map(g => g.group).filter(Boolean))].sort(), [data.grid])
+  const hasRg = (d: GDay, k: ReasonGroup) => d.v.includes('Ro') && d.auto.includes('Ro') && cellGroups(d.rg).includes(k)
   const rows = data.grid.filter(g => {
     if (group && g.group !== group) return false
     const s = search.trim().toLowerCase()
     if (s && !g.name.toLowerCase().includes(s) && !g.code.includes(s)) return false
     if (filter === 'edited' && !g.edited.length) return false
     if (filter === 'flag' && !g.days.some(d => d?.flag) && !g.sum.unknown.length) return false
+    if (filter.startsWith('rg:') && !g.days.some(d => d && hasRg(d, filter.slice(3) as ReasonGroup))) return false
     return true
   })
+  // Nhóm lý do Ro (máy): đếm số buổi + số NV theo nhóm — chỉ ô còn Ro (ô đã sửa hết Ro thì thôi)
+  const rgStats = useMemo(() => REASON_GROUPS.map(gr => {
+    let buoi = 0
+    const emps = new Set<string>()
+    for (const g of data.grid) for (const d of g.days) {
+      if (!d || !d.v.includes('Ro') || !d.auto.includes('Ro')) continue
+      const n = (d.rg?.am === gr.key ? 1 : 0) + (d.rg?.pm === gr.key ? 1 : 0)
+      if (n) { buoi += n; emps.add(g.code) }
+    }
+    return { ...gr, buoi, nv: emps.size }
+  }), [data.grid])
+  const rgActive = filter.startsWith('rg:') ? (filter.slice(3) as ReasonGroup) : null
   const nEdited = data.grid.reduce((n, g) => n + g.edited.length, 0)
   const nFlag = data.grid.reduce((n, g) => n + g.days.filter(d => d?.flag).length, 0)
   const dow = (d: number) => new Date(year, month - 1, d).getDay()
@@ -500,8 +515,21 @@ function GridCard({ data, month, year, N, approved, reload, loading, fbDays, ack
             <option value="all">Tất cả nhân viên</option>
             <option value="edited">Có ô đã sửa tay ({nEdited})</option>
             <option value="flag">Cần xem ⚠: hết hạn duyệt, thiếu call, đi học / công tác… ({nFlag})</option>
+            {rgStats.some(r => r.buoi) && <optgroup label="Lý do Ro (nhóm)">{rgStats.filter(r => r.buoi).map(r => <option key={r.key} value={'rg:' + r.key}>Lý do: {r.label} ({r.nv} NV · {r.buoi} buổi)</option>)}</optgroup>}
           </select>
         </div>
+        {rgStats.some(r => r.buoi) && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[13px]">
+            <span className="font-bold text-brand-ink mr-1">Lý do Ro (số buổi):</span>
+            {rgStats.filter(r => r.buoi).map(r => (
+              <button key={r.key} title={r.hint + ' — bấm để lọc NV có lý do này'} onClick={() => setFilter(rgActive === r.key ? 'all' : 'rg:' + r.key)}
+                className={'px-2.5 py-1 rounded-full border font-semibold ' + (rgActive === r.key ? 'bg-red-600 text-white border-red-600' : 'bg-white border-slate-300 text-slate-700 hover:border-red-400')}>
+                {r.label} <span className="tabular-nums">{r.buoi}</span>
+              </button>
+            ))}
+            {rgActive && <button className="ml-1 text-slate-500 underline" onClick={() => setFilter('all')}>bỏ lọc</button>}
+          </div>
+        )}
         {!approved && (
           <div className="flex flex-wrap items-center gap-1.5 mb-3 text-[13px] bg-[#f5f8fc] border border-slate-200 rounded-2xl px-3 py-2.5">
             <span className="flex items-center gap-1.5 font-bold text-brand-ink mr-1"><Paintbrush size={15} /> Sửa nhanh — chọn ký hiệu rồi bấm vào ô:</span>
@@ -546,7 +574,7 @@ function GridCard({ data, month, year, N, approved, reload, loading, fbDays, ack
                       return (
                         <td key={d} onClick={() => clickDay(g, d)} style={{ background: bg, color: c.color === '808080' ? '#fff' : undefined }}
                           title={(fbs ? `📧 NV phản hồi qua email về ngày này (${fbs.length})\n` : '') + (c.note ? `${c.v || '∅'} — lý do:\n${c.note}` : `${c.team ? 'Call team: ' + c.team + '\n' : ''}${c.calls} call tính công`)}
-                          className={'relative h-11 text-center px-1 border-b border-r border-slate-200 cursor-pointer whitespace-nowrap hover:outline hover:outline-2 hover:-outline-offset-2 hover:outline-brand-accent ' + (bg ? '' : zebra + ' ') + (bad ? 'text-red-600 font-extrabold underline ' : symCls(c.v))}>
+                          className={'relative h-11 text-center px-1 border-b border-r border-slate-200 cursor-pointer whitespace-nowrap hover:outline hover:outline-2 hover:-outline-offset-2 hover:outline-brand-accent ' + (bg ? '' : zebra + ' ') + (bad ? 'text-red-600 font-extrabold underline ' : symCls(c.v)) + (rgActive && hasRg(c, rgActive) ? ' outline outline-2 -outline-offset-2 outline-red-500' : '')}>
                           {c.v}
                           {c.edited && <span className="absolute top-0 right-0 w-0 h-0 border-t-[8px] border-l-[8px] border-t-red-500 border-l-transparent" />}
                           {c.flag && <span className="absolute top-0 left-0 w-0 h-0 border-t-[8px] border-r-[8px] border-t-amber-500 border-r-transparent" />}
@@ -574,7 +602,7 @@ function GridCard({ data, month, year, N, approved, reload, loading, fbDays, ack
           <span className="chip !py-1"><span className="w-0 h-0 border-t-[8px] border-r-[8px] border-t-amber-500 border-r-transparent" /> Có call &quot;hết hạn duyệt / duyệt chậm&quot; chưa tính</span>
           <span className="chip !py-1"><span className="w-2 h-2 rounded-full bg-sky-500" /> NV phản hồi email về ngày này (chưa xử lý)</span>
         </div>
-        <p className="text-xs text-slate-500 mt-2">Rê chuột vào ô Ro / x/Ro / Ro/x để xem lý do (khi xuất Excel lý do nằm trong comment của ô và sheet &quot;Lý do&quot;). Bấm ô để xem call trong ngày và sửa. Mọi thay đổi lưu ngay; tính lại vẫn giữ ô đã sửa.</p>
+        <p className="text-xs text-slate-500 mt-2">Rê chuột vào ô Ro / x/Ro / Ro/x để xem lý do — dòng đầu là nhóm lý do (Không có call · Sai giờ check · Call không được tính · Nghỉ · Khác), bên dưới là chi tiết. Khi xuất Excel lý do nằm trong comment của ô và sheet &quot;Lý do&quot; (lọc được theo nhóm). Bấm ô để xem call trong ngày và sửa. Mọi thay đổi lưu ngay; tính lại vẫn giữ ô đã sửa.</p>
       </>)}
       {cell && <CellModal data={data} month={month} year={year} row={cell.row} day={cell.day} approved={approved} fbs={fbDays[cell.row.code]?.[cell.day]} onClose={() => setCell(null)} onSave={async (ch, reason) => { await save(cell.row.code, ch, reason); setCell(null) }} />}
       {emp && <EmpModal row={emp} approved={approved} onClose={() => setEmp(null)} onSave={async (ch, reason) => { await save(emp.code, ch, reason); setEmp(null) }} />}
@@ -617,6 +645,7 @@ function CellModal({ data, month, year, row, day, approved, fbs, onClose, onSave
           <div>
             <p className="font-bold text-brand-ink mb-1">Vì sao máy ra kết quả này</p>
             {err && <Alert>{err}</Alert>}
+            {info?.cell?.v?.includes('Ro') && reasonLine(info.cell.rg, info.cell.v) && <p className="mb-1.5 inline-block rounded-lg bg-red-50 border border-red-200 px-2.5 py-1 font-semibold text-red-700">{reasonLine(info.cell.rg, info.cell.v)}</p>}
             <ul className="list-disc pl-5 space-y-0.5 text-slate-700">{(info?.cell?.why ?? []).map((w: string, i: number) => <li key={i} className={w.startsWith('⚠') ? 'text-amber-700 font-medium' : ''}>{w}</li>)}</ul>
           </div>
           {!approved ? (
